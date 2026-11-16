@@ -3,6 +3,7 @@ import Head from 'next/head'
 import { GetServerSideProps } from 'next'
 
 import Navbar from '../components/Navbar'
+import Footer from '../components/Footer'
 import PDFCard, { SkeletonCard } from '../components/PDFCard'
 import AdGateModal from '../components/AdGateModal'
 import ShareToast from '../components/ShareToast'
@@ -300,9 +301,12 @@ export default function Home({ initialCourses, totalDownloads }: Props) {
           {toast.msg}
         </div>
       )}
+
+      <Footer />
     </>
   )
 }
+
 
 export const getServerSideProps: GetServerSideProps = async () => {
   try {

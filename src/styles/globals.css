@@ -1582,7 +1582,23 @@ textarea { resize: vertical; min-height: 80px; }
   color: var(--text2); font-style: italic; margin-top: .25rem;
 }
 
-/* ─── EXAM PAGE NAV LINK ────────────────────────────────────── */
+/* ─── NAV LINKS & AGENDA LINK ───────────────────────────────── */
+.nav-agenda-link {
+  display: inline-flex; align-items: center; gap: .35rem;
+  font-size: .8rem; font-weight: 600;
+  padding: .35rem .85rem; border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent2) 28%, transparent);
+  color: var(--text2); text-decoration: none;
+  transition: background .2s, color .2s, border-color .2s;
+  white-space: nowrap;
+}
+.nav-agenda-link:hover, .nav-agenda-link.active {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: var(--accent2);
+  color: var(--text);
+}
+
 .nav-exam-link {
   display: inline-flex; align-items: center; gap: .4rem;
   font-size: .8rem; font-weight: 600;
@@ -1590,12 +1606,49 @@ textarea { resize: vertical; min-height: 80px; }
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent2) 35%, transparent);
   color: var(--accent3); text-decoration: none;
-  transition: background .2s, color .2s;
+  transition: background .2s, color .2s, border-color .2s;
+  white-space: nowrap;
 }
-.nav-exam-link:hover {
+.nav-exam-link:hover, .nav-exam-link.active {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: var(--accent2);
   color: var(--text);
 }
+
+.nav-link-short-text { display: none; }
+.nav-link-full-text { display: inline; }
+
+@media (max-width: 640px) {
+  nav { padding: 0 .75rem; }
+  .nav-right { gap: .5rem; }
+  .nav-logo { font-size: 1.15rem; gap: .4rem; }
+  .nav-logo-icon { width: 30px; height: 30px; font-size: .8rem; }
+  .nav-exam-link, .nav-agenda-link {
+    font-size: .75rem;
+    padding: .3rem .6rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .nav-right { gap: .35rem; }
+  .badge-free { display: none; }
+  .nav-link-full-text { display: none; }
+  .nav-link-short-text { display: inline; }
+  .theme-toggle { width: 38px; height: 22px; }
+  .theme-toggle::after { width: 14px; height: 14px; top: 3px; left: 3px; }
+  [data-theme="light"] .theme-toggle::after { transform: translateX(16px); }
+}
+
+@media (max-width: 360px) {
+  nav { padding: 0 .5rem; }
+  .nav-logo { font-size: 1rem; }
+  .nav-logo-icon { width: 26px; height: 26px; font-size: .75rem; }
+  .nav-agenda-link, .nav-exam-link {
+    padding: .25rem .45rem;
+    font-size: .7rem;
+  }
+}
+
 
 
 /* ─── EXAM PROMO BANNER ─────────────────────────────────────── */
@@ -1653,4 +1706,521 @@ textarea { resize: vertical; min-height: 80px; }
   .exam-action-row .btn-exit-exam {
     flex: 1;
   }
+}
+
+
+/* ─── SCHOOL AGENDA PUBLIC PAGE ─────────────────────────────────────────────── */
+.agenda-page-main {
+  position: relative; z-index: 1;
+  max-width: 920px;
+  margin: 0 auto;
+  padding: clamp(2rem, 5vw, 3.5rem) clamp(1rem, 4vw, 2rem) 5rem;
+}
+
+.agenda-hero {
+  text-align: center;
+  margin-bottom: 2.5rem;
+}
+
+.agenda-pill-tag {
+  display: inline-flex; align-items: center; gap: .4rem;
+  font-size: .75rem; font-weight: 600; letter-spacing: .08em;
+  text-transform: uppercase;
+  padding: .35rem .9rem; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent2) 35%, transparent);
+  color: var(--accent3);
+  margin-bottom: 1rem;
+}
+
+.agenda-hero h1 {
+  font-family: 'Clash Display', sans-serif;
+  font-size: clamp(1.8rem, 4.5vw, 2.75rem);
+  font-weight: 700;
+  line-height: 1.15;
+  margin-bottom: .85rem;
+  letter-spacing: -.02em;
+}
+
+.agenda-hero-sub {
+  font-size: clamp(.95rem, 2vw, 1.1rem);
+  color: var(--text2);
+  max-width: 620px;
+  margin: 0 auto 1.25rem;
+  line-height: 1.5;
+}
+
+.agenda-tz-note {
+  display: inline-flex; align-items: center; gap: .45rem;
+  font-size: .78rem; font-weight: 500;
+  color: var(--text3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: .3rem .85rem;
+  border-radius: 20px;
+}
+
+.agenda-controls-wrap {
+  margin-bottom: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.agenda-search-bar {
+  display: flex;
+  position: relative;
+  width: 100%;
+  align-items: center;
+}
+
+.agenda-search-bar input.agenda-search-input,
+input[type="text"].agenda-search-input {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: .85rem 1.1rem .85rem 3rem !important;
+  font-size: .92rem;
+  color: var(--text);
+  font-family: 'Sora', sans-serif;
+  outline: none;
+  transition: border-color .2s, box-shadow .2s;
+}
+
+.agenda-search-bar input.agenda-search-input:focus,
+input[type="text"].agenda-search-input:focus {
+  border-color: var(--accent2);
+  box-shadow: 0 0 16px var(--glow);
+}
+
+.agenda-search-bar input.agenda-search-input::placeholder {
+  color: var(--text3);
+}
+
+.agenda-search-icon {
+  position: absolute;
+  left: 1.05rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text3);
+  pointer-events: none;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+
+.agenda-filter-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center;
+}
+
+.agenda-filter-btn {
+  font-family: 'Sora', sans-serif;
+  font-size: .8rem;
+  font-weight: 600;
+  padding: .4rem .9rem;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text2);
+  cursor: pointer;
+  transition: all .2s;
+  outline: none;
+}
+
+.agenda-filter-btn:hover {
+  background: var(--surface2);
+  color: var(--text);
+  border-color: var(--accent2);
+}
+
+.agenda-filter-btn.active {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: var(--accent2);
+  color: var(--accent3);
+}
+
+.agenda-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.agenda-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: clamp(1.15rem, 3vw, 1.6rem);
+  transition: border-color .25s var(--ease-soft), box-shadow .25s var(--ease-soft), transform .2s var(--ease);
+  position: relative;
+  overflow: hidden;
+}
+
+.agenda-card:hover {
+  border-color: color-mix(in srgb, var(--accent2) 70%, transparent);
+  box-shadow: 0 6px 24px var(--glow);
+  transform: translateY(-1px);
+}
+
+.agenda-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: .75rem;
+}
+
+.agenda-card-title {
+  font-family: 'Clash Display', sans-serif;
+  font-size: clamp(1.15rem, 2.5vw, 1.35rem);
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.3;
+}
+
+.agenda-badge {
+  display: inline-flex; align-items: center; gap: .35rem;
+  font-size: .72rem; font-weight: 600; letter-spacing: .04em;
+  text-transform: uppercase;
+  padding: .25rem .65rem; border-radius: 20px;
+  white-space: nowrap;
+}
+
+.agenda-badge.upcoming {
+  background: color-mix(in srgb, var(--success) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--success) 45%, transparent);
+  color: var(--success);
+}
+
+.agenda-badge.past {
+  background: color-mix(in srgb, var(--border) 40%, transparent);
+  border: 1px solid var(--border);
+  color: var(--text3);
+}
+
+.agenda-badge.announcement {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent2) 35%, transparent);
+  color: var(--accent3);
+}
+
+.agenda-event-box {
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface2));
+  border: 1px solid color-mix(in srgb, var(--accent2) 35%, transparent);
+  border-radius: 10px;
+  padding: .75rem 1rem;
+  margin: .85rem 0 1rem;
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+}
+
+.agenda-event-icon {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.agenda-event-info {
+  display: flex;
+  flex-direction: column;
+  gap: .15rem;
+}
+
+.agenda-event-label {
+  font-size: .72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--accent2);
+}
+
+.agenda-event-value {
+  font-size: .92rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.agenda-message-text {
+  font-size: .93rem;
+  line-height: 1.65;
+  color: var(--text2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.agenda-card-meta {
+  margin-top: 1.15rem;
+  padding-top: .85rem;
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+  font-size: .78rem;
+  color: var(--text3);
+}
+
+.agenda-meta-posted {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+}
+
+/* Empty & Error States */
+.agenda-state-card {
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: 16px;
+  padding: 3rem 1.5rem;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin: 1.5rem 0;
+}
+
+.agenda-state-card.error {
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+  background: color-mix(in srgb, var(--danger) 5%, var(--surface));
+}
+
+.agenda-state-icon {
+  font-size: 2.75rem;
+  margin-bottom: 1rem;
+  line-height: 1;
+}
+
+.agenda-state-title {
+  font-family: 'Clash Display', sans-serif;
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: .5rem;
+}
+
+.agenda-state-desc {
+  font-size: .9rem;
+  color: var(--text2);
+  max-width: 440px;
+  line-height: 1.5;
+  margin-bottom: 1.25rem;
+}
+
+.btn-retry {
+  display: inline-flex; align-items: center; gap: .4rem;
+  padding: .6rem 1.4rem;
+  font-family: 'Sora', sans-serif;
+  font-size: .85rem; font-weight: 600;
+  background: var(--accent2);
+  color: #FFFFFF;
+  border: none;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: opacity .2s, transform .2s;
+}
+
+.btn-retry:hover {
+  opacity: .9;
+  transform: translateY(-1px);
+}
+
+/* Pagination */
+.agenda-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 2.25rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border);
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.agenda-page-info {
+  font-size: .85rem;
+  color: var(--text2);
+}
+
+.agenda-page-actions {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+.agenda-page-btn {
+  display: inline-flex; align-items: center; gap: .35rem;
+  font-family: 'Sora', sans-serif;
+  font-size: .82rem; font-weight: 600;
+  padding: .45rem .95rem;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  cursor: pointer;
+  transition: all .2s;
+}
+
+.agenda-page-btn:hover:not(:disabled) {
+  background: var(--surface2);
+  border-color: var(--accent2);
+  color: var(--accent3);
+}
+
+.agenda-page-btn:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+
+/* ─── ADMIN DASHBOARD AGENDA INTEGRATION ────────────────────────────────────── */
+.admin-tab-nav {
+  display: flex;
+  gap: .5rem;
+  margin-bottom: 1.75rem;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: .75rem;
+  overflow-x: auto;
+}
+
+.admin-tab-btn {
+  font-family: 'Clash Display', sans-serif;
+  font-size: .95rem;
+  font-weight: 600;
+  padding: .5rem 1.15rem;
+  border-radius: 9px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text2);
+  cursor: pointer;
+  transition: all .2s;
+  white-space: nowrap;
+}
+
+.admin-tab-btn:hover {
+  color: var(--text);
+  background: var(--surface);
+}
+
+.admin-tab-btn.active {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: var(--accent2);
+  color: var(--accent3);
+}
+
+.admin-datetime-group {
+  display: flex;
+  gap: .5rem;
+  align-items: center;
+}
+
+.admin-datetime-group input {
+  flex: 1;
+}
+
+.btn-clear-date {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: .6rem .85rem;
+  font-size: .75rem;
+  color: var(--text2);
+  cursor: pointer;
+  transition: all .2s;
+  white-space: nowrap;
+}
+
+.btn-clear-date:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+
+/* ─── SITE FOOTER ───────────────────────────────────────────────────────────── */
+.site-footer {
+  position: relative;
+  z-index: 1;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg2) 80%, transparent);
+  padding: 2.75rem 1.5rem 3.25rem;
+  margin-top: 3.5rem;
+  text-align: center;
+}
+
+.footer-content {
+  max-width: 680px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .85rem;
+}
+
+.footer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  font-family: 'Clash Display', sans-serif;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -.02em;
+}
+
+.footer-brand span span {
+  color: var(--accent2);
+}
+
+.footer-tagline {
+  font-size: .82rem;
+  color: var(--text3);
+  max-width: 480px;
+  line-height: 1.45;
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: .75rem;
+  font-size: .82rem;
+  color: var(--text2);
+  margin: .35rem 0;
+}
+
+.footer-links a {
+  color: var(--text2);
+  text-decoration: none;
+  transition: color .2s;
+}
+
+.footer-links a:hover {
+  color: var(--accent2);
+}
+
+.footer-dot {
+  color: var(--text3);
+  font-size: .65rem;
+}
+
+.footer-credit {
+  font-size: .84rem;
+  color: var(--text2);
+  font-weight: 500;
+  margin-top: .4rem;
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+}
+
+.footer-credit .credit-author {
+  font-weight: 700;
+  color: var(--accent2);
+  letter-spacing: .02em;
 }

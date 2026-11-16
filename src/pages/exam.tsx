@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
 import Navbar from '../components/Navbar'
+import Footer from '../components/Footer'
 import ExamHome, { ExamHistoryEntry } from '../components/exam/ExamHome'
 import StudyMode from '../components/exam/StudyMode'
 import ExamMode from '../components/exam/ExamMode'
@@ -73,6 +74,9 @@ export default function ExamPage() {
           )}
         </div>
       </main>
+
+      <Footer />
     </>
   )
 }
+

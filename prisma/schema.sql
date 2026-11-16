@@ -66,21 +66,27 @@ ALTER TABLE ad_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE verified_downloads ENABLE ROW LEVEL SECURITY;
 
 -- Courses: public read, service role write
+DROP POLICY IF EXISTS "Public read courses" ON courses;
 CREATE POLICY "Public read courses"
   ON courses FOR SELECT USING (true);
 
+DROP POLICY IF EXISTS "Service role all on courses" ON courses;
 CREATE POLICY "Service role all on courses"
   ON courses FOR ALL USING (auth.role() = 'service_role');
 
 -- Token tables: service role only
+DROP POLICY IF EXISTS "Service role all on download_tokens" ON download_tokens;
 CREATE POLICY "Service role all on download_tokens"
   ON download_tokens FOR ALL USING (auth.role() = 'service_role');
 
+DROP POLICY IF EXISTS "Service role all on ad_sessions" ON ad_sessions;
 CREATE POLICY "Service role all on ad_sessions"
   ON ad_sessions FOR ALL USING (auth.role() = 'service_role');
 
+DROP POLICY IF EXISTS "Service role all on verified_downloads" ON verified_downloads;
 CREATE POLICY "Service role all on verified_downloads"
   ON verified_downloads FOR ALL USING (auth.role() = 'service_role');
+
 
 -- ─── STORAGE BUCKET ───────────────────────────────────────────────
 -- Run this after creating a private bucket named "course-pdfs" in the Supabase dashboard
@@ -98,3 +104,33 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER courses_updated_at
   BEFORE UPDATE ON courses
   FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+
+
+-- ─── AGENDA ITEMS ─────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS agenda_items (
+  id          UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  title       TEXT NOT NULL,
+  message     TEXT NOT NULL,
+  event_date  TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ DEFAULT NOW(),
+  updated_at  TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_agenda_items_created_at ON agenda_items(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_agenda_items_event_date ON agenda_items(event_date);
+
+ALTER TABLE agenda_items ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Public read agenda_items" ON agenda_items;
+CREATE POLICY "Public read agenda_items"
+  ON agenda_items FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Service role all on agenda_items" ON agenda_items;
+CREATE POLICY "Service role all on agenda_items"
+  ON agenda_items FOR ALL USING (auth.role() = 'service_role');
+
+DROP TRIGGER IF EXISTS agenda_items_updated_at ON agenda_items;
+CREATE TRIGGER agenda_items_updated_at
+  BEFORE UPDATE ON agenda_items
+  FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+

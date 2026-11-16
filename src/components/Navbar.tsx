@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/router'
 
 export default function Navbar() {
+  const router = useRouter()
   const [theme, setTheme] = useState('dark')
 
   useEffect(() => {
@@ -24,8 +26,19 @@ export default function Navbar() {
         Course<span>Notes</span>
       </Link>
       <div className="nav-right">
-        <Link href="/exam" className="nav-exam-link">
-          ✏️ Exam Practice
+        <Link
+          href="/agenda"
+          className={`nav-agenda-link ${router.pathname === '/agenda' ? 'active' : ''}`}
+        >
+          <span>📅</span> <span className="nav-link-text">Agenda</span>
+        </Link>
+        <Link
+          href="/exam"
+          className={`nav-exam-link ${router.pathname === '/exam' ? 'active' : ''}`}
+        >
+          <span>✍️</span>{' '}
+          <span className="nav-link-full-text">Exam Practice</span>
+          <span className="nav-link-short-text">Exam</span>
         </Link>
         <span className="badge-free">Free</span>
         <button

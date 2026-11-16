@@ -25,3 +25,13 @@ export type Course = {
   created_at: string
   updated_at: string
 }
+
+export type AgendaItem = {
+  id: string
+  title: string
+  message: string
+  event_date: string | null
+  created_at: string
+  updated_at: string
+}
+

@@ -1,18 +1,41 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import Head from 'next/head'
+import Link from 'next/link'
 import { GetServerSideProps } from 'next'
 import { useRouter } from 'next/router'
 import Navbar from '../../components/Navbar'
-import { supabaseAdmin, Course } from '../../lib/supabase'
+import { supabaseAdmin, Course, AgendaItem } from '../../lib/supabase'
 import { verifyAdminToken } from '../../lib/auth'
+import {
+  formatLagosDateTime,
+  toLagosInputDateTime,
+  lagosInputToISO,
+  getEventStatus,
+} from '../../lib/agenda'
 
 interface Props {
   courses: Course[]
   totalDownloads: number
+  agendaItems: AgendaItem[]
 }
 
-export default function AdminDashboard({ courses: initialCourses, totalDownloads }: Props) {
+export default function AdminDashboard({
+  courses: initialCourses,
+  totalDownloads,
+  agendaItems: initialAgendaItems,
+}: Props) {
   const router = useRouter()
+  const [activeTab, setActiveTab] = useState<'courses' | 'agenda'>('courses')
+
+  // Listen to url query or hash to switch tabs
+  useEffect(() => {
+    if (router.query.tab === 'agenda' || window.location.hash === '#agenda') {
+      setActiveTab('agenda')
+    } else if (router.query.tab === 'courses' || window.location.hash === '#courses') {
+      setActiveTab('courses')
+    }
+  }, [router.query.tab])
+
   const [courses, setCourses] = useState<Course[]>(initialCourses)
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
@@ -22,23 +45,41 @@ export default function AdminDashboard({ courses: initialCourses, totalDownloads
   const fileRef = useRef<HTMLInputElement>(null)
 
   const [form, setForm] = useState({
-    title: '', course_code: '', level: '100', semester: '1st', description: '',
+    title: '',
+    course_code: '',
+    level: '100',
+    semester: '1st',
+    description: '',
+  })
+
+  // ─── AGENDA STATE ───────────────────────────────────────────────────────────
+  const [agendaItems, setAgendaItems] = useState<AgendaItem[]>(initialAgendaItems)
+  const [editingAgendaId, setEditingAgendaId] = useState<string | null>(null)
+  const [agendaSaving, setAgendaSaving] = useState(false)
+  const [agendaForm, setAgendaForm] = useState({
+    title: '',
+    message: '',
+    event_date: '', // format: YYYY-MM-DDTHH:mm in Lagos time
   })
 
   function setField(k: string, v: string) {
     setForm(f => ({ ...f, [k]: v }))
   }
 
-  function showMsg(text: string, type: 'success' | 'error' = 'success') {
-    setMsg({ text, type })
-    setTimeout(() => setMsg(null), 4000)
+  function setAgendaField(k: string, v: string) {
+    setAgendaForm(f => ({ ...f, [k]: v }))
   }
 
+  function showMsg(text: string, type: 'success' | 'error' = 'success') {
+    setMsg({ text, type })
+    setTimeout(() => setMsg(null), 4500)
+  }
+
+  // ─── COURSE HANDLERS ────────────────────────────────────────────────────────
   async function handleUpload(e: React.FormEvent) {
     e.preventDefault()
     const file = fileRef.current?.files?.[0]
 
-    // For new courses a file is required; for edits it is optional
     if (!editingId && !file) return showMsg('Please select a PDF file.', 'error')
     if (file && !file.name.endsWith('.pdf')) return showMsg('Only PDF files allowed.', 'error')
     if (file && file.size > 50 * 1024 * 1024) return showMsg('File too large (max 50 MB).', 'error')
@@ -51,7 +92,6 @@ export default function AdminDashboard({ courses: initialCourses, totalDownloads
       let file_size: number = 0
 
       if (file) {
-        // Step 1: Get a signed upload URL from our API
         setUploadProgress(5)
         const urlRes = await fetch('/api/admin/create-upload-url', {
           method: 'POST',
@@ -65,12 +105,10 @@ export default function AdminDashboard({ courses: initialCourses, totalDownloads
         }
         const { signedUrl, path } = await urlRes.json()
 
-        // Step 2: Upload the file DIRECTLY to Supabase Storage (bypasses Vercel)
         await new Promise<void>((resolve, reject) => {
           const xhr = new XMLHttpRequest()
           xhr.upload.onprogress = (ev) => {
             if (ev.lengthComputable) {
-              // Map 0–100% of the file upload to 10–90% of overall progress
               setUploadProgress(10 + Math.round((ev.loaded / ev.total) * 80))
             }
           }
@@ -89,7 +127,6 @@ export default function AdminDashboard({ courses: initialCourses, totalDownloads
         setUploadProgress(92)
       }
 
-      // Step 3: Save course metadata in the database
       const saveRes = await fetch('/api/admin/save-course', {
         method: 'POST',
         credentials: 'include',
@@ -116,7 +153,6 @@ export default function AdminDashboard({ courses: initialCourses, totalDownloads
       setEditingId(null)
       if (fileRef.current) fileRef.current.value = ''
 
-      // Refresh list
       router.replace(router.asPath)
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Upload failed'
@@ -156,37 +192,181 @@ export default function AdminDashboard({ courses: initialCourses, totalDownloads
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
+  // ─── AGENDA HANDLERS ────────────────────────────────────────────────────────
+  async function handleAgendaSubmit(e: React.FormEvent) {
+    e.preventDefault()
+
+    if (!agendaForm.title.trim()) {
+      return showMsg('Title is required for agenda update.', 'error')
+    }
+    if (!agendaForm.message.trim()) {
+      return showMsg('Message is required for agenda update.', 'error')
+    }
+
+    setAgendaSaving(true)
+
+    try {
+      let isoDate: string | null = null
+      if (agendaForm.event_date) {
+        isoDate = lagosInputToISO(agendaForm.event_date)
+      }
+
+      const res = await fetch('/api/admin/agenda', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: editingAgendaId,
+          title: agendaForm.title.trim(),
+          message: agendaForm.message.trim(),
+          event_date: isoDate,
+        }),
+      })
+
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to save update')
+      }
+
+      if (editingAgendaId) {
+        setAgendaItems(prev =>
+          prev.map(item => (item.id === editingAgendaId ? data.item : item))
+        )
+        showMsg('Agenda update corrected successfully!')
+      } else {
+        setAgendaItems(prev => [data.item, ...prev])
+        showMsg('Agenda update published successfully!')
+      }
+
+      // Reset form
+      setAgendaForm({ title: '', message: '', event_date: '' })
+      setEditingAgendaId(null)
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to save agenda update'
+      showMsg(message, 'error')
+    } finally {
+      setAgendaSaving(false)
+    }
+  }
+
+  function startAgendaEdit(item: AgendaItem) {
+    setEditingAgendaId(item.id)
+    setAgendaForm({
+      title: item.title,
+      message: item.message,
+      event_date: toLagosInputDateTime(item.event_date),
+    })
+    const formElem = document.getElementById('agenda-form-card')
+    if (formElem) {
+      formElem.scrollIntoView({ behavior: 'smooth' })
+    }
+  }
+
+  function cancelAgendaEdit() {
+    setEditingAgendaId(null)
+    setAgendaForm({ title: '', message: '', event_date: '' })
+  }
+
+  async function handleAgendaDelete(id: string, title: string) {
+    if (!confirm(`Delete update "${title}"?\n\nThis cannot be undone and will immediately remove it from the public School Agenda.`)) {
+      return
+    }
+
+    try {
+      const res = await fetch(`/api/admin/agenda?id=${id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to delete update')
+
+      setAgendaItems(prev => prev.filter(item => item.id !== id))
+      showMsg('Agenda update deleted successfully.')
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to delete update'
+      showMsg(message, 'error')
+    }
+  }
+
   async function handleLogout() {
     await fetch('/api/admin/logout', { method: 'POST', credentials: 'include' })
     router.push('/admin')
   }
 
   const totalPDFs = courses.length
+  const upcomingDeadlinesCount = agendaItems.filter(
+    item => getEventStatus(item.event_date) === 'upcoming'
+  ).length
 
   return (
     <>
-      <Head><title>Admin Dashboard — CourseNotes</title></Head>
+      <Head>
+        <title>Admin Dashboard — CourseNotes</title>
+      </Head>
       <Navbar />
 
       <div className="admin-layout">
         {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-          <h1 style={{ fontFamily: 'Clash Display, sans-serif', fontSize: '1.5rem', fontWeight: 700 }}>
-            Admin Dashboard
-          </h1>
-          <button className="btn-secondary" style={{ width: 'auto', padding: '.5rem 1rem' }} onClick={handleLogout}>
-            Logout
-          </button>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
+          <div>
+            <h1 style={{ fontFamily: 'Clash Display, sans-serif', fontSize: '1.6rem', fontWeight: 700 }}>
+              Admin Dashboard
+            </h1>
+            <p style={{ fontSize: '.85rem', color: 'var(--text2)', marginTop: '.2rem' }}>
+              Manage PDF course materials and publish real-time school agenda updates.
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: '.6rem', alignItems: 'center' }}>
+            <Link
+              href="/agenda"
+              target="_blank"
+              className="btn-secondary"
+              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
+            >
+              <span>📅</span> Public Agenda ↗
+            </Link>
+            <button
+              className="btn-secondary"
+              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem' }}
+              onClick={handleLogout}
+            >
+              Logout
+            </button>
+          </div>
         </div>
 
         {/* Alerts */}
         {msg && (
-          <div className={`alert alert-${msg.type}`} style={{ marginBottom: '1rem' }}>
+          <div className={`alert alert-${msg.type}`} style={{ marginBottom: '1.25rem' }}>
             {msg.type === 'success' ? '✅' : '⚠️'} {msg.text}
           </div>
         )}
 
-        {/* Stats */}
+        {/* Tab Navigation */}
+        <nav className="admin-tab-nav" aria-label="Admin sections">
+          <button
+            type="button"
+            className={`admin-tab-btn ${activeTab === 'courses' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('courses')
+              router.replace('/admin/dashboard#courses', undefined, { shallow: true })
+            }}
+          >
+            📚 Course PDFs ({courses.length})
+          </button>
+          <button
+            type="button"
+            className={`admin-tab-btn ${activeTab === 'agenda' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('agenda')
+              router.replace('/admin/dashboard#agenda', undefined, { shallow: true })
+            }}
+          >
+            📅 School Agenda ({agendaItems.length})
+          </button>
+        </nav>
+
+        {/* Global Overview Stats */}
         <div className="stat-cards">
           <div className="stat-card">
             <div className="stat-num">{totalPDFs}</div>
@@ -197,119 +377,358 @@ export default function AdminDashboard({ courses: initialCourses, totalDownloads
             <div className="stat-label">Total Downloads</div>
           </div>
           <div className="stat-card">
-            <div className="stat-num">{courses.filter(c => {
-              const d = (Date.now() - new Date(c.created_at).getTime()) / 86400000
-              return d <= 7
-            }).length}</div>
-            <div className="stat-label">New This Week</div>
+            <div className="stat-num">{agendaItems.length}</div>
+            <div className="stat-label">Agenda Updates</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-num">{upcomingDeadlinesCount}</div>
+            <div className="stat-label">Upcoming Deadlines</div>
           </div>
         </div>
 
-        {/* Upload / Edit Form */}
-        <div className="admin-card">
-          <h2>
-            📤 {editingId ? 'Edit Course' : 'Upload New Course'}
-            {editingId && (
-              <button
-                className="btn-secondary"
-                style={{ width: 'auto', padding: '.3rem .8rem', fontSize: '.75rem', marginLeft: 'auto' }}
-                onClick={() => { setEditingId(null); setForm({ title: '', course_code: '', level: '100', semester: '1st', description: '' }) }}
-              >
-                Cancel Edit
-              </button>
-            )}
-          </h2>
+        {/* ═══════════════════════════════════════════════════════════════════════
+            TAB 1: COURSES MANAGEMENT
+           ═══════════════════════════════════════════════════════════════════════ */}
+        {activeTab === 'courses' && (
+          <>
+            {/* Upload / Edit Form */}
+            <div className="admin-card">
+              <h2>
+                📤 {editingId ? 'Edit Course' : 'Upload New Course'}
+                {editingId && (
+                  <button
+                    className="btn-secondary"
+                    style={{ width: 'auto', padding: '.3rem .8rem', fontSize: '.75rem', marginLeft: 'auto' }}
+                    onClick={() => {
+                      setEditingId(null)
+                      setForm({ title: '', course_code: '', level: '100', semester: '1st', description: '' })
+                    }}
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </h2>
 
-          <form onSubmit={handleUpload}>
-            <div className="form-grid">
-              <div className="form-group">
-                <label htmlFor="title">Course Title *</label>
-                <input id="title" type="text" value={form.title} onChange={e => setField('title', e.target.value)} placeholder="e.g. Engineering Mathematics I" required />
-              </div>
-              <div className="form-group">
-                <label htmlFor="code">Course Code *</label>
-                <input id="code" type="text" value={form.course_code} onChange={e => setField('course_code', e.target.value)} placeholder="e.g. ENG101" required />
-              </div>
-              <div className="form-group">
-                <label htmlFor="level">Level *</label>
-                <select id="level" value={form.level} onChange={e => setField('level', e.target.value)}>
-                  {['100','200','300','400','500'].map(l => <option key={l} value={l}>{l} Level</option>)}
-                </select>
-              </div>
-              <div className="form-group">
-                <label htmlFor="semester">Semester *</label>
-                <select id="semester" value={form.semester} onChange={e => setField('semester', e.target.value)}>
-                  <option value="1st">1st Semester</option>
-                  <option value="2nd">2nd Semester</option>
-                </select>
-              </div>
-              <div className="form-group full">
-                <label htmlFor="desc">Description (optional)</label>
-                <textarea id="desc" value={form.description} onChange={e => setField('description', e.target.value)} placeholder="Brief description of what's covered…" />
-              </div>
-              <div className="form-group full">
-                <label htmlFor="file">PDF File {editingId ? '(leave blank to keep existing)' : '*'}</label>
-                <input id="file" type="file" accept=".pdf" ref={fileRef} />
-                <div className={`progress-bar-wrap${uploading ? ' show' : ''}`}>
-                  <div className="progress-bar" style={{ width: `${uploadProgress}%` }} />
+              <form onSubmit={handleUpload}>
+                <div className="form-grid">
+                  <div className="form-group">
+                    <label htmlFor="title">Course Title *</label>
+                    <input
+                      id="title"
+                      type="text"
+                      value={form.title}
+                      onChange={e => setField('title', e.target.value)}
+                      placeholder="e.g. Engineering Mathematics I"
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="code">Course Code *</label>
+                    <input
+                      id="code"
+                      type="text"
+                      value={form.course_code}
+                      onChange={e => setField('course_code', e.target.value)}
+                      placeholder="e.g. ENG101"
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="level">Level *</label>
+                    <select id="level" value={form.level} onChange={e => setField('level', e.target.value)}>
+                      {['100', '200', '300', '400', '500'].map(l => (
+                        <option key={l} value={l}>
+                          {l} Level
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="semester">Semester *</label>
+                    <select id="semester" value={form.semester} onChange={e => setField('semester', e.target.value)}>
+                      <option value="1st">1st Semester</option>
+                      <option value="2nd">2nd Semester</option>
+                    </select>
+                  </div>
+                  <div className="form-group full">
+                    <label htmlFor="desc">Description (optional)</label>
+                    <textarea
+                      id="desc"
+                      value={form.description}
+                      onChange={e => setField('description', e.target.value)}
+                      placeholder="Brief description of what's covered…"
+                    />
+                  </div>
+                  <div className="form-group full">
+                    <label htmlFor="file">PDF File {editingId ? '(leave blank to keep existing)' : '*'}</label>
+                    <input id="file" type="file" accept=".pdf" ref={fileRef} />
+                    <div className={`progress-bar-wrap${uploading ? ' show' : ''}`}>
+                      <div className="progress-bar" style={{ width: `${uploadProgress}%` }} />
+                    </div>
+                  </div>
                 </div>
-              </div>
+
+                <button className="btn-submit" type="submit" disabled={uploading} style={{ marginTop: '1rem' }}>
+                  {uploading ? `Uploading… ${uploadProgress}%` : editingId ? '💾 Save Changes' : '📤 Upload Course'}
+                </button>
+              </form>
             </div>
 
-            <button className="btn-submit" type="submit" disabled={uploading} style={{ marginTop: '1rem' }}>
-              {uploading ? `Uploading… ${uploadProgress}%` : editingId ? '💾 Save Changes' : '📤 Upload Course'}
-            </button>
-          </form>
-        </div>
-
-        {/* Courses Table */}
-        <div className="admin-card">
-          <h2>📋 All Courses ({courses.length})</h2>
-          <div style={{ overflowX: 'auto' }}>
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Course</th>
-                  <th>Code</th>
-                  <th>Level</th>
-                  <th>Sem</th>
-                  <th>Size</th>
-                  <th>Downloads</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {courses.map(c => (
-                  <tr key={c.id}>
-                    <td style={{ color: 'var(--text)', fontWeight: 500, maxWidth: 220 }}>
-                      {c.title}
-                      {(() => {
-                        const d = (Date.now() - new Date(c.created_at).getTime()) / 86400000
-                        return d <= 7 ? <span className="badge badge-new" style={{ marginLeft: '.5rem' }}>New</span> : null
-                      })()}
-                    </td>
-                    <td style={{ fontFamily: 'monospace', fontSize: '.8rem', color: 'var(--accent3)' }}>{c.course_code}</td>
-                    <td>{c.level}L</td>
-                    <td>{c.semester}</td>
-                    <td>{c.file_size_label || '—'}</td>
-                    <td style={{ color: 'var(--accent2)', fontWeight: 600 }}>{c.download_count}</td>
-                    <td>
-                      <div style={{ display: 'flex', gap: '.4rem' }}>
-                        <button className="btn-edit" onClick={() => startEdit(c)}>Edit</button>
-                        <button className="btn-danger" onClick={() => handleDelete(c.id, c.title)}>Delete</button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {courses.length === 0 && (
-              <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text3)', fontSize: '.85rem' }}>
-                No courses yet. Upload your first PDF above.
+            {/* Courses Table */}
+            <div className="admin-card">
+              <h2>📋 All Courses ({courses.length})</h2>
+              <div style={{ overflowX: 'auto' }}>
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Course</th>
+                      <th>Code</th>
+                      <th>Level</th>
+                      <th>Sem</th>
+                      <th>Size</th>
+                      <th>Downloads</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {courses.map(c => (
+                      <tr key={c.id}>
+                        <td style={{ color: 'var(--text)', fontWeight: 500, maxWidth: 220 }}>
+                          {c.title}
+                          {(() => {
+                            const d = (Date.now() - new Date(c.created_at).getTime()) / 86400000
+                            return d <= 7 ? (
+                              <span className="badge badge-new" style={{ marginLeft: '.5rem' }}>
+                                New
+                              </span>
+                            ) : null
+                          })()}
+                        </td>
+                        <td style={{ fontFamily: 'monospace', fontSize: '.8rem', color: 'var(--accent3)' }}>
+                          {c.course_code}
+                        </td>
+                        <td>{c.level}L</td>
+                        <td>{c.semester}</td>
+                        <td>{c.file_size_label || '—'}</td>
+                        <td style={{ color: 'var(--accent2)', fontWeight: 600 }}>{c.download_count}</td>
+                        <td>
+                          <div style={{ display: 'flex', gap: '.4rem' }}>
+                            <button className="btn-edit" onClick={() => startEdit(c)}>
+                              Edit
+                            </button>
+                            <button className="btn-danger" onClick={() => handleDelete(c.id, c.title)}>
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {courses.length === 0 && (
+                  <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text3)', fontSize: '.85rem' }}>
+                    No courses yet. Upload your first PDF above.
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        </div>
+            </div>
+          </>
+        )}
+
+        {/* ═══════════════════════════════════════════════════════════════════════
+            TAB 2: SCHOOL AGENDA MANAGEMENT
+           ═══════════════════════════════════════════════════════════════════════ */}
+        {activeTab === 'agenda' && (
+          <>
+            {/* Publish / Edit Agenda Form */}
+            <div className="admin-card" id="agenda-form-card">
+              <h2>
+                {editingAgendaId ? '✏️ Edit School Update' : '📢 Publish School Update'}
+                {editingAgendaId && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ width: 'auto', padding: '.3rem .8rem', fontSize: '.75rem', marginLeft: 'auto' }}
+                    onClick={cancelAgendaEdit}
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </h2>
+
+              <form onSubmit={handleAgendaSubmit}>
+                <div className="form-grid">
+                  <div className="form-group full">
+                    <label htmlFor="agenda-title">Update Title *</label>
+                    <input
+                      id="agenda-title"
+                      type="text"
+                      value={agendaForm.title}
+                      onChange={e => setAgendaField('title', e.target.value)}
+                      placeholder="e.g. Applied Electricity practical submission"
+                      required
+                      maxLength={200}
+                    />
+                  </div>
+
+                  <div className="form-group full">
+                    <label htmlFor="agenda-datetime">
+                      Event or Deadline Date &amp; Time (optional — leave empty for general announcements)
+                    </label>
+                    <div className="admin-datetime-group">
+                      <input
+                        id="agenda-datetime"
+                        type="datetime-local"
+                        value={agendaForm.event_date}
+                        onChange={e => setAgendaField('event_date', e.target.value)}
+                      />
+                      {agendaForm.event_date && (
+                        <button
+                          type="button"
+                          className="btn-clear-date"
+                          onClick={() => setAgendaField('event_date', '')}
+                          title="Remove event/deadline date"
+                        >
+                          Clear Date
+                        </button>
+                      )}
+                    </div>
+                    <small style={{ color: 'var(--text3)', fontSize: '.75rem', marginTop: '.25rem' }}>
+                      All dates &amp; times are entered and published in <strong>Africa/Lagos time (WAT)</strong>.
+                    </small>
+                  </div>
+
+                  <div className="form-group full">
+                    <label htmlFor="agenda-message">Message / Details *</label>
+                    <textarea
+                      id="agenda-message"
+                      value={agendaForm.message}
+                      onChange={e => setAgendaField('message', e.target.value)}
+                      placeholder="Provide full details: location, instructions, required materials, submission guidelines…"
+                      required
+                      rows={5}
+                      maxLength={5000}
+                    />
+                  </div>
+                </div>
+
+                <button
+                  className="btn-submit"
+                  type="submit"
+                  disabled={agendaSaving}
+                  style={{ marginTop: '1rem' }}
+                >
+                  {agendaSaving
+                    ? 'Saving update…'
+                    : editingAgendaId
+                    ? '💾 Save Correction'
+                    : '📢 Publish to Agenda'}
+                </button>
+              </form>
+            </div>
+
+            {/* Published Agenda Updates Table */}
+            <div className="admin-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '.5rem' }}>
+                <h2>📅 Published School Updates ({agendaItems.length})</h2>
+                <Link
+                  href="/agenda"
+                  target="_blank"
+                  style={{ fontSize: '.8rem', color: 'var(--accent2)', textDecoration: 'none', fontWeight: 600 }}
+                >
+                  View live student page ↗
+                </Link>
+              </div>
+
+              <div style={{ overflowX: 'auto' }}>
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th style={{ minWidth: 200 }}>Title &amp; Message</th>
+                      <th style={{ minWidth: 160 }}>Event / Deadline</th>
+                      <th style={{ minWidth: 140 }}>Posted (WAT)</th>
+                      <th style={{ minWidth: 110 }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {agendaItems.map(item => {
+                      const status = getEventStatus(item.event_date)
+
+                      return (
+                        <tr key={item.id}>
+                          <td>
+                            <div style={{ fontWeight: 600, color: 'var(--text)', marginBottom: '.25rem' }}>
+                              {item.title}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: '.8rem',
+                                color: 'var(--text2)',
+                                maxWidth: 360,
+                                display: '-webkit-box',
+                                WebkitLineClamp: 2,
+                                WebkitBoxOrient: 'vertical',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                              }}
+                            >
+                              {item.message}
+                            </div>
+                          </td>
+                          <td>
+                            {item.event_date ? (
+                              <div>
+                                <div style={{ fontSize: '.82rem', fontWeight: 500, color: 'var(--text)' }}>
+                                  {formatLagosDateTime(item.event_date)}
+                                </div>
+                                <span
+                                  className={`agenda-badge ${status}`}
+                                  style={{ marginTop: '.3rem' }}
+                                >
+                                  {status === 'upcoming' ? '⏳ Upcoming' : 'Passed'}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="agenda-badge announcement">📢 Announcement</span>
+                            )}
+                          </td>
+                          <td style={{ fontSize: '.8rem', color: 'var(--text3)' }}>
+                            {formatLagosDateTime(item.created_at)}
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', gap: '.4rem' }}>
+                              <button
+                                type="button"
+                                className="btn-edit"
+                                onClick={() => startAgendaEdit(item)}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-danger"
+                                onClick={() => handleAgendaDelete(item.id, item.title)}
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+
+                {agendaItems.length === 0 && (
+                  <div style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text3)', fontSize: '.85rem' }}>
+                    <div style={{ fontSize: '2rem', marginBottom: '.5rem' }}>📭</div>
+                    No updates published yet. Publish your first school update using the form above.
+                  </div>
+                )}
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </>
   )
@@ -323,14 +742,44 @@ export const getServerSideProps: GetServerSideProps = async ({ req }) => {
 
   try {
     const sb = supabaseAdmin()
+
+    // Fetch courses
     const { data: courses } = await sb
       .from('courses')
       .select('*')
       .order('created_at', { ascending: false })
 
-    const totalDownloads = (courses || []).reduce((sum: number, c: Course) => sum + (c.download_count || 0), 0)
-    return { props: { courses: courses || [], totalDownloads } }
+    // Fetch agenda items (newest first)
+    let agendaItems: AgendaItem[] = []
+    try {
+      const { data: agendaData } = await sb
+        .from('agenda_items')
+        .select('*')
+        .order('created_at', { ascending: false })
+      if (agendaData) agendaItems = agendaData
+    } catch {
+      agendaItems = []
+    }
+
+    const totalDownloads = (courses || []).reduce(
+      (sum: number, c: Course) => sum + (c.download_count || 0),
+      0
+    )
+
+    return {
+      props: {
+        courses: courses || [],
+        totalDownloads,
+        agendaItems,
+      },
+    }
   } catch {
-    return { props: { courses: [], totalDownloads: 0 } }
+    return {
+      props: {
+        courses: [],
+        totalDownloads: 0,
+        agendaItems: [],
+      },
+    }
   }
 }
