@@ -866,11 +866,16 @@ textarea { resize: vertical; min-height: 80px; }
   .hero-stats { gap: 1.5rem; }
   .partner-grid { grid-template-columns: 1fr; }
   .modal { padding: 1.5rem; }
-  .admin-table th:nth-child(3),
-  .admin-table td:nth-child(3),
-  .admin-table th:nth-child(4),
-  .admin-table td:nth-child(4) { display: none; }
+  .courses-table th:nth-child(3),
+  .courses-table td:nth-child(3),
+  .courses-table th:nth-child(4),
+  .courses-table td:nth-child(4) { display: none; }
+  .admin-agenda-table th:nth-child(3),
+  .admin-agenda-table td:nth-child(3) { display: none; }
+  .admin-agenda-table th:nth-child(4),
+  .admin-agenda-table td:nth-child(4) { display: table-cell !important; }
 }
+
 
 /* ═══════════════════════════════════════════════════════════════
    EXAM PRACTICE MODULE
@@ -2223,4 +2228,48 @@ input[type="text"].agenda-search-input:focus {
   font-weight: 700;
   color: var(--accent2);
   letter-spacing: .02em;
+}
+
+
+/* ─── AGENDA INLINE ADMIN CONTROLS ──────────────────────────────────────────── */
+.agenda-admin-banner {
+  background: color-mix(in srgb, var(--accent) 15%, var(--surface));
+  border: 1px solid var(--accent2);
+  border-radius: 12px;
+  padding: .75rem 1.25rem;
+  margin-bottom: 1.5rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
+  font-size: .85rem;
+  color: var(--text);
+  box-shadow: 0 4px 16px var(--glow);
+}
+
+.agenda-admin-banner a {
+  color: var(--accent3);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.agenda-card-admin-actions {
+  display: flex;
+  gap: .5rem;
+  align-items: center;
+  margin-top: .75rem;
+  padding-top: .75rem;
+  border-top: 1px dashed var(--border);
+}
+
+.agenda-edit-modal-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  width: min(580px, calc(100vw - 2rem));
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: 0 10px 40px rgba(0,0,0,.5);
 }

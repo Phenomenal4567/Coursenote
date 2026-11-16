@@ -391,8 +391,45 @@ export default function AdminDashboard({
            ═══════════════════════════════════════════════════════════════════════ */}
         {activeTab === 'courses' && (
           <>
+            {/* Quick Link Banner to School Agenda */}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                background: 'color-mix(in srgb, var(--accent) 8%, var(--surface))',
+                border: '1px solid color-mix(in srgb, var(--accent2) 35%, var(--border))',
+                borderRadius: '12px',
+                padding: '1rem 1.25rem',
+                marginBottom: '1.5rem',
+                flexWrap: 'wrap',
+                gap: '.75rem',
+              }}
+            >
+              <div>
+                <strong style={{ color: 'var(--text)', fontSize: '.95rem' }}>
+                  📅 Looking for School Agenda?
+                </strong>
+                <p style={{ fontSize: '.82rem', color: 'var(--text2)', marginTop: '.15rem' }}>
+                  Publish updates, edit lab deadlines, or delete announcements ({agendaItems.length} published).
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-submit"
+                style={{ width: 'auto', padding: '.45rem 1rem', fontSize: '.82rem', marginTop: 0 }}
+                onClick={() => {
+                  setActiveTab('agenda')
+                  router.replace('/admin/dashboard#agenda', undefined, { shallow: true })
+                }}
+              >
+                Go to School Agenda →
+              </button>
+            </div>
+
             {/* Upload / Edit Form */}
             <div className="admin-card">
+
               <h2>
                 📤 {editingId ? 'Edit Course' : 'Upload New Course'}
                 {editingId && (
@@ -478,7 +515,8 @@ export default function AdminDashboard({
             <div className="admin-card">
               <h2>📋 All Courses ({courses.length})</h2>
               <div style={{ overflowX: 'auto' }}>
-                <table className="admin-table">
+                <table className="admin-table courses-table">
+
                   <thead>
                     <tr>
                       <th>Course</th>
@@ -541,7 +579,18 @@ export default function AdminDashboard({
         {activeTab === 'agenda' && (
           <>
             {/* Publish / Edit Agenda Form */}
-            <div className="admin-card" id="agenda-form-card">
+            <div
+              className="admin-card"
+              id="agenda-form-card"
+              style={
+                editingAgendaId
+                  ? {
+                      borderColor: 'var(--accent2)',
+                      boxShadow: '0 0 20px var(--glow)',
+                    }
+                  : undefined
+              }
+            >
               <h2>
                 {editingAgendaId ? '✏️ Edit School Update' : '📢 Publish School Update'}
                 {editingAgendaId && (
@@ -555,6 +604,33 @@ export default function AdminDashboard({
                   </button>
                 )}
               </h2>
+
+              {editingAgendaId && (
+                <div
+                  className="alert alert-success"
+                  style={{
+                    marginBottom: '1rem',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '.5rem',
+                  }}
+                >
+                  <span>
+                    ✏️ <strong>Editing Update:</strong> &ldquo;{agendaForm.title}&rdquo;
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ width: 'auto', padding: '.25rem .6rem', fontSize: '.75rem' }}
+                    onClick={cancelAgendaEdit}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+
 
               <form onSubmit={handleAgendaSubmit}>
                 <div className="form-grid">
@@ -641,13 +717,13 @@ export default function AdminDashboard({
               </div>
 
               <div style={{ overflowX: 'auto' }}>
-                <table className="admin-table">
+                <table className="admin-table admin-agenda-table">
                   <thead>
                     <tr>
                       <th style={{ minWidth: 200 }}>Title &amp; Message</th>
                       <th style={{ minWidth: 160 }}>Event / Deadline</th>
                       <th style={{ minWidth: 140 }}>Posted (WAT)</th>
-                      <th style={{ minWidth: 110 }}>Actions</th>
+                      <th style={{ minWidth: 140 }}>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -696,20 +772,22 @@ export default function AdminDashboard({
                             {formatLagosDateTime(item.created_at)}
                           </td>
                           <td>
-                            <div style={{ display: 'flex', gap: '.4rem' }}>
+                            <div style={{ display: 'flex', gap: '.4rem', alignItems: 'center' }}>
                               <button
                                 type="button"
                                 className="btn-edit"
                                 onClick={() => startAgendaEdit(item)}
+                                title="Edit this update"
                               >
-                                Edit
+                                ✏️ Edit
                               </button>
                               <button
                                 type="button"
                                 className="btn-danger"
                                 onClick={() => handleAgendaDelete(item.id, item.title)}
+                                title="Delete this update"
                               >
-                                Delete
+                                🗑️ Delete
                               </button>
                             </div>
                           </td>
@@ -718,6 +796,7 @@ export default function AdminDashboard({
                     })}
                   </tbody>
                 </table>
+
 
                 {agendaItems.length === 0 && (
                   <div style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text3)', fontSize: '.85rem' }}>

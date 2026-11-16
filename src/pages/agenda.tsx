@@ -8,8 +8,11 @@ import Footer from '../components/Footer'
 import { supabase, AgendaItem } from '../lib/supabase'
 import {
   formatLagosDateTime,
+  toLagosInputDateTime,
+  lagosInputToISO,
   getEventStatus,
 } from '../lib/agenda'
+import { verifyAdminToken } from '../lib/auth'
 
 interface Props {
   initialUpdates: AgendaItem[]
@@ -17,6 +20,7 @@ interface Props {
   currentPage: number
   totalPages: number
   error: string | null
+  isAdmin: boolean
 }
 
 const ITEMS_PER_PAGE = 10
@@ -27,15 +31,109 @@ export default function AgendaPage({
   currentPage,
   totalPages,
   error: serverError,
+  isAdmin,
 }: Props) {
   const router = useRouter()
+  const [updates, setUpdates] = useState<AgendaItem[]>(initialUpdates)
   const [search, setSearch] = useState((router.query.q as string) || '')
   const [statusFilter, setStatusFilter] = useState<'all' | 'upcoming' | 'announcements' | 'past'>('all')
   const [isRefreshing, setIsRefreshing] = useState(false)
 
+  // ─── ADMIN INLINE EDIT & DELETE STATE ───────────────────────────────────────
+  const [editModalItem, setEditModalItem] = useState<AgendaItem | null>(null)
+  const [editForm, setEditForm] = useState({ title: '', message: '', event_date: '' })
+  const [editSaving, setEditSaving] = useState(false)
+  const [adminToast, setAdminToast] = useState<{ text: string; type: 'success' | 'error' } | null>(null)
+
+  function showAdminToast(text: string, type: 'success' | 'error' = 'success') {
+    setAdminToast({ text, type })
+    setTimeout(() => setAdminToast(null), 4000)
+  }
+
+  function handleOpenEditModal(item: AgendaItem) {
+    setEditModalItem(item)
+    setEditForm({
+      title: item.title,
+      message: item.message,
+      event_date: toLagosInputDateTime(item.event_date),
+    })
+  }
+
+  function handleCloseEditModal() {
+    setEditModalItem(null)
+    setEditForm({ title: '', message: '', event_date: '' })
+  }
+
+  async function handleSaveEdit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!editModalItem) return
+    if (!editForm.title.trim() || !editForm.message.trim()) {
+      return showAdminToast('Title and message are required.', 'error')
+    }
+
+    setEditSaving(true)
+    try {
+      let isoDate: string | null = null
+      if (editForm.event_date) {
+        isoDate = lagosInputToISO(editForm.event_date)
+      }
+
+      const res = await fetch('/api/admin/agenda', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: editModalItem.id,
+          title: editForm.title.trim(),
+          message: editForm.message.trim(),
+          event_date: isoDate,
+        }),
+      })
+
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to update')
+
+      setUpdates(prev =>
+        prev.map(item => (item.id === editModalItem.id ? data.item : item))
+      )
+      showAdminToast('Update corrected successfully!')
+      handleCloseEditModal()
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to update'
+      showAdminToast(message, 'error')
+    } finally {
+      setEditSaving(false)
+    }
+  }
+
+  async function handleDelete(id: string, title: string) {
+    if (
+      !confirm(
+        `Delete update "${title}"?\n\nThis cannot be undone and will immediately remove it from the public School Agenda.`
+      )
+    ) {
+      return
+    }
+
+    try {
+      const res = await fetch(`/api/admin/agenda?id=${id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to delete update')
+
+      setUpdates(prev => prev.filter(item => item.id !== id))
+      showAdminToast('Update deleted successfully.')
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to delete update'
+      showAdminToast(message, 'error')
+    }
+  }
+
   // Local client-side filter based on current tab and search query
   const filteredUpdates = useMemo(() => {
-    let list = [...initialUpdates]
+    let list = [...updates]
 
     if (search.trim()) {
       const q = search.toLowerCase().trim()
@@ -55,7 +153,7 @@ export default function AgendaPage({
     }
 
     return list
-  }, [initialUpdates, search, statusFilter])
+  }, [updates, search, statusFilter])
 
   function handlePageChange(newPage: number) {
     if (newPage < 1 || newPage > totalPages) return
@@ -86,7 +184,7 @@ export default function AgendaPage({
         <title>School Agenda — CourseNotes</title>
         <meta
           name="description"
-          content="Live school updates, assignment submission deadlines, test schedules, and faculty announcements in Africa/Lagos time."
+          content="Live school updates, assignment submission deadlines, test schedules, and faculty notices in Africa/Lagos time."
         />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
@@ -94,10 +192,50 @@ export default function AgendaPage({
       <Navbar />
 
       <main className="agenda-page-main">
+        {/* ADMIN NOTIFICATION TOAST */}
+        {adminToast && (
+          <div
+            className={`alert alert-${adminToast.type}`}
+            style={{
+              position: 'fixed',
+              top: '5rem',
+              right: '1.5rem',
+              zIndex: 9999,
+              boxShadow: '0 8px 30px rgba(0,0,0,.4)',
+            }}
+          >
+            {adminToast.type === 'success' ? '✅' : '⚠️'} {adminToast.text}
+          </div>
+        )}
+
+        {/* ADMIN CONTROL BAR (Visible when logged in as admin) */}
+        {isAdmin && (
+          <div className="agenda-admin-banner">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '.5rem' }}>
+              <span>🛡️</span>
+              <span>
+                <strong>Admin Mode:</strong> You can edit or delete updates directly from each card below.
+              </span>
+            </div>
+            <Link
+              href="/admin/dashboard#agenda"
+              className="btn-secondary"
+              style={{
+                width: 'auto',
+                padding: '.35rem .85rem',
+                fontSize: '.78rem',
+                textDecoration: 'none',
+              }}
+            >
+              Open Admin Dashboard ↗
+            </Link>
+          </div>
+        )}
+
         {/* Hero Section */}
         <div className="agenda-hero">
           <div className="agenda-pill-tag">
-            <span>📅</span> School Agenda & Announcements
+            <span>📅</span> School Agenda &amp; Announcements
           </div>
 
           <h1>
@@ -112,7 +250,9 @@ export default function AgendaPage({
 
           <div className="agenda-tz-note">
             <span>🕒</span>
-            <span>All dates &amp; times displayed in <strong>Africa/Lagos time (WAT)</strong></span>
+            <span>
+              All dates &amp; times displayed in <strong>Africa/Lagos time (WAT)</strong>
+            </span>
           </div>
         </div>
 
@@ -143,8 +283,15 @@ export default function AgendaPage({
             />
           </form>
 
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '.75rem' }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '.75rem',
+            }}
+          >
             <div className="agenda-filter-tabs">
               <button
                 type="button"
@@ -184,7 +331,13 @@ export default function AgendaPage({
               title="Refresh latest updates"
               style={{ display: 'inline-flex', alignItems: 'center', gap: '.35rem' }}
             >
-              <span style={{ display: 'inline-block', transform: isRefreshing ? 'rotate(180deg)' : 'none', transition: 'transform .4s' }}>
+              <span
+                style={{
+                  display: 'inline-block',
+                  transform: isRefreshing ? 'rotate(180deg)' : 'none',
+                  transition: 'transform .4s',
+                }}
+              >
                 🔄
               </span>
               {isRefreshing ? 'Refreshing…' : 'Refresh'}
@@ -280,6 +433,28 @@ export default function AgendaPage({
                       <span>(Updated)</span>
                     )}
                   </div>
+
+                  {/* ADMIN EDIT / DELETE ACTION BUTTONS */}
+                  {isAdmin && (
+                    <div className="agenda-card-admin-actions">
+                      <button
+                        type="button"
+                        className="btn-edit"
+                        onClick={() => handleOpenEditModal(update)}
+                        title="Edit this update"
+                      >
+                        ✏️ Edit Update
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-danger"
+                        onClick={() => handleDelete(update.id, update.title)}
+                        title="Delete this update"
+                      >
+                        🗑️ Delete
+                      </button>
+                    </div>
+                  )}
                 </article>
               )
             })}
@@ -290,7 +465,8 @@ export default function AgendaPage({
         {!serverError && totalPages > 1 && (
           <nav className="agenda-pagination" aria-label="Agenda pagination">
             <span className="agenda-page-info">
-              Showing page <strong>{currentPage}</strong> of <strong>{totalPages}</strong> ({total} total update{total !== 1 ? 's' : ''})
+              Showing page <strong>{currentPage}</strong> of <strong>{totalPages}</strong> ({total} total update
+              {total !== 1 ? 's' : ''})
             </span>
 
             <div className="agenda-page-actions">
@@ -314,12 +490,111 @@ export default function AgendaPage({
         )}
       </main>
 
+      {/* ─── INLINE ADMIN EDIT MODAL ─────────────────────────────────────────── */}
+      {isAdmin && editModalItem && (
+        <div className="modal-overlay" style={{ display: 'flex' }}>
+          <div className="agenda-edit-modal-box">
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '1.25rem',
+              }}
+            >
+              <h2 style={{ fontFamily: 'Clash Display, sans-serif', fontSize: '1.25rem', fontWeight: 700 }}>
+                ✏️ Edit School Update
+              </h2>
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ width: 'auto', padding: '.25rem .6rem', fontSize: '.75rem' }}
+                onClick={handleCloseEditModal}
+              >
+                ✕ Close
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit}>
+              <div className="form-group" style={{ marginBottom: '1rem' }}>
+                <label htmlFor="modal-edit-title">Title *</label>
+                <input
+                  id="modal-edit-title"
+                  type="text"
+                  value={editForm.title}
+                  onChange={e => setEditForm(f => ({ ...f, title: e.target.value }))}
+                  required
+                  maxLength={200}
+                />
+              </div>
+
+              <div className="form-group" style={{ marginBottom: '1rem' }}>
+                <label htmlFor="modal-edit-datetime">
+                  Event / Deadline Date &amp; Time (Africa/Lagos WAT)
+                </label>
+                <div style={{ display: 'flex', gap: '.5rem', alignItems: 'center' }}>
+                  <input
+                    id="modal-edit-datetime"
+                    type="datetime-local"
+                    value={editForm.event_date}
+                    onChange={e => setEditForm(f => ({ ...f, event_date: e.target.value }))}
+                  />
+                  {editForm.event_date && (
+                    <button
+                      type="button"
+                      className="btn-clear-date"
+                      onClick={() => setEditForm(f => ({ ...f, event_date: '' }))}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="form-group" style={{ marginBottom: '1.25rem' }}>
+                <label htmlFor="modal-edit-message">Message / Details *</label>
+                <textarea
+                  id="modal-edit-message"
+                  value={editForm.message}
+                  onChange={e => setEditForm(f => ({ ...f, message: e.target.value }))}
+                  required
+                  rows={5}
+                  maxLength={5000}
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: '.6rem', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ width: 'auto', padding: '.6rem 1.1rem' }}
+                  onClick={handleCloseEditModal}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn-submit"
+                  disabled={editSaving}
+                  style={{ width: 'auto', padding: '.6rem 1.3rem' }}
+                >
+                  {editSaving ? 'Saving…' : '💾 Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       <Footer />
     </>
   )
 }
 
-export const getServerSideProps: GetServerSideProps = async ({ query }) => {
+export const getServerSideProps: GetServerSideProps = async ({ req, query }) => {
+  const token = req.cookies?.admin_token
+  const isAdmin = Boolean(token && verifyAdminToken(token))
+
   const page = Math.max(1, parseInt(String(query.page || '1'), 10) || 1)
   const limit = ITEMS_PER_PAGE
   const from = (page - 1) * limit
@@ -348,6 +623,7 @@ export const getServerSideProps: GetServerSideProps = async ({ query }) => {
           currentPage: page,
           totalPages: 1,
           error: error.message,
+          isAdmin,
         },
       }
     }
@@ -362,6 +638,7 @@ export const getServerSideProps: GetServerSideProps = async ({ query }) => {
         currentPage: page,
         totalPages,
         error: null,
+        isAdmin,
       },
     }
   } catch (err: unknown) {
@@ -373,6 +650,7 @@ export const getServerSideProps: GetServerSideProps = async ({ query }) => {
         currentPage: page,
         totalPages: 1,
         error: message,
+        isAdmin,
       },
     }
   }
