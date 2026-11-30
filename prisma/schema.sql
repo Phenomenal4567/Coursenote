@@ -29,19 +29,6 @@ CREATE TABLE IF NOT EXISTS download_tokens (
   redeemed_at  TIMESTAMPTZ
 );
 
--- ─── AD SESSIONS ──────────────────────────────────────────────────
-CREATE TABLE IF NOT EXISTS ad_sessions (
-  id               UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-  session_token    TEXT NOT NULL UNIQUE,
-  session_id       TEXT NOT NULL,
-  file_id          UUID NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
-  partner_id       TEXT NOT NULL,
-  started_at       TIMESTAMPTZ DEFAULT NOW(),
-  elapsed_seconds  INTEGER NOT NULL DEFAULT 0,
-  completed        BOOLEAN DEFAULT FALSE,
-  completed_at     TIMESTAMPTZ
-);
-
 -- ─── VERIFIED DOWNLOADS ───────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS verified_downloads (
   id           UUID DEFAULT gen_random_uuid() PRIMARY KEY,
@@ -53,8 +40,6 @@ CREATE TABLE IF NOT EXISTS verified_downloads (
 -- ─── INDEXES ──────────────────────────────────────────────────────
 CREATE INDEX IF NOT EXISTS idx_download_tokens_hash ON download_tokens(token_hash);
 CREATE INDEX IF NOT EXISTS idx_download_tokens_session ON download_tokens(session_id);
-CREATE INDEX IF NOT EXISTS idx_ad_sessions_token ON ad_sessions(session_token);
-CREATE INDEX IF NOT EXISTS idx_ad_sessions_session ON ad_sessions(session_id);
 CREATE INDEX IF NOT EXISTS idx_verified_downloads_session ON verified_downloads(session_id);
 CREATE INDEX IF NOT EXISTS idx_courses_level ON courses(level);
 CREATE INDEX IF NOT EXISTS idx_courses_semester ON courses(semester);
@@ -62,7 +47,6 @@ CREATE INDEX IF NOT EXISTS idx_courses_semester ON courses(semester);
 -- ─── ROW LEVEL SECURITY ───────────────────────────────────────────
 ALTER TABLE courses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE download_tokens ENABLE ROW LEVEL SECURITY;
-ALTER TABLE ad_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE verified_downloads ENABLE ROW LEVEL SECURITY;
 
 -- Courses: public read, service role write
@@ -78,10 +62,6 @@ CREATE POLICY "Service role all on courses"
 DROP POLICY IF EXISTS "Service role all on download_tokens" ON download_tokens;
 CREATE POLICY "Service role all on download_tokens"
   ON download_tokens FOR ALL USING (auth.role() = 'service_role');
-
-DROP POLICY IF EXISTS "Service role all on ad_sessions" ON ad_sessions;
-CREATE POLICY "Service role all on ad_sessions"
-  ON ad_sessions FOR ALL USING (auth.role() = 'service_role');
 
 DROP POLICY IF EXISTS "Service role all on verified_downloads" ON verified_downloads;
 CREATE POLICY "Service role all on verified_downloads"

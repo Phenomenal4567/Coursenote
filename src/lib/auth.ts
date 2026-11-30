@@ -60,11 +60,7 @@ export function hashToken(token: string): string {
 }
 
 // ─── SESSION TOKENS ────────────────────────────────────────────────
-export function generateSessionToken(): string {
-  return uuidv4() + '-' + Date.now()
-}
-
-export function generateSessionId(userAgent: string, ip: string): string {
+export function generateSessionId(ip: string): string {
   // Use IP only so session persists across browser updates/cache clears
   const raw = `${ip}`
   return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 32)

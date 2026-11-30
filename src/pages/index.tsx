@@ -1,17 +1,16 @@
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import Head from 'next/head'
 import { GetServerSideProps } from 'next'
 
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
-import PDFCard, { SkeletonCard } from '../components/PDFCard'
+import PDFCard from '../components/PDFCard'
 import AdGateModal from '../components/AdGateModal'
 import ShareToast from '../components/ShareToast'
 import { supabase, Course } from '../lib/supabase'
 import StellaToast from '../components/StellaToast'
 
-const SK = '__cn_dlcount__'
-const SK2 = '__cn_unlocked__'
+import { prepareRewardBrowser, type DownloadAccess } from '../lib/download-access'
 
 interface Props {
   initialCourses: Course[]
@@ -26,41 +25,44 @@ export default function Home({ initialCourses, totalDownloads }: Props) {
   const [semFilter, setSem] = useState('')
   const [sortBy, setSort] = useState('')
 
-  const [isUnlocked, setUnlocked] = useState(false)
+  const [access, setAccess] = useState<DownloadAccess | null>(null)
+  const statusVersion = useRef(0)
+  const isUnlocked = Boolean(access?.permanent || access?.expiresAt)
   const [pendingFileId, setPendingFileId] = useState<string | null>(null)
 
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null)
 
   const toastTimer = useRef<NodeJS.Timeout | null>(null)
 
-  // ─────────────────────────────────────────
-  // Safe localStorage init (client only)
-  // ─────────────────────────────────────────
- useEffect(() => {
-    if (typeof window === 'undefined') return
-
-    const count = parseInt(localStorage.getItem(SK) || '0', 10)
-    const localUnlocked = localStorage.getItem(SK2) === '1' || count >= 5
-
-    if (localUnlocked) {
-      setUnlocked(true)
-      return
-    }
-
-    // Check server for unlock status
-    fetch('/api/download/status', { method: 'POST' })
-      .then(r => r.json())
-      .then(data => {
-        if (data.unlocked) {
-          localStorage.setItem(SK2, '1')
-          setUnlocked(true)
-        }
-      })
-      .catch(() => {})
+  const refreshAccess = useCallback(async () => {
+    const version = ++statusVersion.current
+    const res = await fetch('/api/download/status', { method: 'POST' })
+    if (!res.ok) throw new Error('Could not check download access')
+    const current: DownloadAccess = await res.json()
+    if (version === statusVersion.current) setAccess(current)
+    return current
   }, [])
-  // ─────────────────────────────────────────
-  // Toast handler (safe cleanup)
-  // ─────────────────────────────────────────
+
+  useEffect(() => {
+    const refresh = () => { void refreshAccess().catch(() => {}) }
+    refresh()
+    window.addEventListener('focus', refresh)
+    window.addEventListener('pageshow', refresh)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('pageshow', refresh)
+    }
+  }, [refreshAccess])
+
+  useEffect(() => {
+    if (!access?.expiresAt) return
+    const timer = setTimeout(() => {
+      setAccess(null)
+      void refreshAccess().catch(() => {})
+    }, Math.max(0, Date.parse(access.expiresAt) - Date.parse(access.checkedAt)))
+    return () => clearTimeout(timer)
+  }, [access?.expiresAt, access?.checkedAt, refreshAccess])
+
   function showToast(msg: string, type: 'success' | 'error' = 'success') {
     setToast({ msg, type })
 
@@ -111,56 +113,49 @@ export default function Home({ initialCourses, totalDownloads }: Props) {
   // ─────────────────────────────────────────
   // Download logic
   // ─────────────────────────────────────────
-  function handleDownload(id: string) {
-    if (isUnlocked) {
-      executeDownload(id)
-    } else {
-      setPendingFileId(id)
+  async function handleDownload(id: string) {
+    try {
+      const current = access ?? await refreshAccess()
+      if (current.permanent || current.expiresAt) await executeDownload(id)
+      else setPendingFileId(id)
+    } catch {
+      showToast('Could not check download access. Please try again.', 'error')
     }
   }
 
   async function executeDownload(fileId: string) {
     try {
-      const res = await fetch(`/api/download/request?fileId=${fileId}`, {
-        method: 'POST',
-      })
-
+      const res = await fetch(`/api/download/request?fileId=${encodeURIComponent(fileId)}`, { method: 'POST' })
       const data = await res.json()
-
-      if (!res.ok) {
-        showToast(data.error || 'Download failed', 'error')
+      if (res.status === 403) {
+        ++statusVersion.current
+        setAccess(null)
+        setPendingFileId(fileId)
         return
       }
-
-      // Trigger download
-      const a = document.createElement('a')
-      a.href = data.url
-      a.download = data.filename || 'course-notes.pdf'
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-
-      // Update local storage tracking
-      const count = parseInt(localStorage.getItem(SK) || '0', 10) + 1
-      localStorage.setItem(SK, String(count))
-
-      if (count >= 5 && !isUnlocked) {
-        localStorage.setItem(SK2, '1')
-        setUnlocked(true)
-        showToast("🎉 You've unlocked unlimited downloads!", 'success')
-      } else {
-        const course = courses.find(c => c.id === fileId)
-        showToast(`✅ "${course?.title ?? 'PDF'}" download started!`)
-      }
-    } catch {
-      showToast('Network error. Please try again.', 'error')
+      if (!res.ok) throw new Error(data.error || 'Download failed')
+      const pdf = await fetch(data.url)
+      if (!pdf.ok) throw new Error('Could not download the PDF. Please try again.')
+      const url = URL.createObjectURL(await pdf.blob())
+      const link = document.createElement('a')
+      link.href = url
+      link.download = data.filename
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      showToast(`Download started for ${data.filename}`)
+      void refreshAccess().catch(() => {})
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Download failed. Please try again.', 'error')
     }
   }
 
-  function handleAdComplete() {
-    if (!pendingFileId) return
-    executeDownload(pendingFileId)
+  function handleClaim(current: DownloadAccess) {
+    ++statusVersion.current
+    setAccess(current)
     setPendingFileId(null)
+    if (pendingFileId) void executeDownload(pendingFileId)
   }
 
   // ─────────────────────────────────────────
@@ -210,9 +205,15 @@ export default function Home({ initialCourses, totalDownloads }: Props) {
         </section>
 
         {/* UNLOCK BANNER */}
-        {isUnlocked && (
+        {access && isUnlocked && (
           <div className="unlock-banner show">
-            🎉 Unlimited downloads unlocked! Ads removed.
+            {access.permanent ? 'Unlimited downloads unlocked! Ads permanently removed.' : access.expiresAt && (
+              <span>Ad-free downloads are active. The share prompt returns on{' '}
+                <time dateTime={access.expiresAt}>{new Date(access.expiresAt).toLocaleString(undefined, {
+                  dateStyle: 'medium', timeStyle: 'short',
+                })}</time> unless you reach five downloads first.
+              </span>
+            )}
           </div>
         )}
 
@@ -275,11 +276,7 @@ export default function Home({ initialCourses, totalDownloads }: Props) {
       </main>
 
       {/* AD MODAL */}
-      <AdGateModal
-        fileId={pendingFileId}
-        onClose={() => setPendingFileId(null)}
-        onDownloadReady={handleAdComplete}
-      />
+      {pendingFileId && <AdGateModal onClose={() => setPendingFileId(null)} onClaim={handleClaim} />}
 
       {/* SHARE */}
       <ShareToast />
@@ -308,7 +305,8 @@ export default function Home({ initialCourses, totalDownloads }: Props) {
 }
 
 
-export const getServerSideProps: GetServerSideProps = async () => {
+export const getServerSideProps: GetServerSideProps = async ({ req, res }) => {
+  prepareRewardBrowser(req.cookies, res)
   try {
     const { data: courses } = await supabase
       .from('courses')

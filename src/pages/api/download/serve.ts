@@ -41,7 +41,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // 2. Get course
   const { data: course, error: courseError } = await sb
     .from('courses')
-    .select('id, title, file_path, download_count')
+    .select('id, title, file_path')
     .eq('id', payload.fileId)
     .single()
 
@@ -50,14 +50,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   // 3. Mark token redeemed immediately (prevent double-use)
-  const { error: redeemError } = await sb
+  const { data: redeemed, error: redeemError } = await sb
     .from('download_tokens')
     .update({ redeemed: true, redeemed_at: now.toISOString() })
     .eq('token_hash', tokenHash)
+    .eq('redeemed', false)
+    .select('id')
+    .maybeSingle()
 
   if (redeemError) {
     return res.status(500).json({ error: 'Failed to redeem token' })
   }
+  if (!redeemed) return res.status(401).json({ error: 'Token already used' })
 
   // 4. Get a short-lived signed URL from Supabase
   const { data: urlData, error: urlError } = await sb.storage
@@ -78,12 +82,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(502).json({ error: 'Failed to fetch file from storage' })
   }
 
-  // 6. Update download stats (fire-and-forget — don't block the stream)
-  const newCount = (course.download_count || 0) + 1
-  Promise.all([
-    sb.from('courses').update({ download_count: newCount }).eq('id', course.id),
-    sb.from('verified_downloads').insert({ session_id: payload.sessionId, file_id: course.id }),
-  ]).catch(() => {/* non-critical */})
+  // Record a delivered PDF before the browser refreshes the five-download entitlement.
+  const buffer = Buffer.from(await fileRes.arrayBuffer())
+  const { error: creditError } = await sb.from('verified_downloads')
+    .insert({ session_id: payload.sessionId, file_id: course.id })
+  if (creditError) return res.status(503).json({ error: 'Could not record your download. Please try again.' })
+  await sb.rpc('increment_download_count', { course_id: course.id })
 
   // 7. Stream PDF back to browser with download headers
   const safeTitle = course.title.replace(/[^a-zA-Z0-9 _-]/g, '').trim() || 'course-notes'
@@ -93,6 +97,5 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
   res.setHeader('Cache-Control', 'no-store')
 
-  const buffer = Buffer.from(await fileRes.arrayBuffer())
   res.status(200).end(buffer)
 }
