@@ -16,7 +16,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     const { access, sessionId } = await getDownloadAccess(req)
-    if (!access.permanent && !access.expiresAt) {
+    if (!access.expiresAt) {
       return res.status(403).json({ error: 'Share EaseFlow to unlock downloads.' })
     }
     const sb = supabaseAdmin()

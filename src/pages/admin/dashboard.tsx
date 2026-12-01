@@ -14,22 +14,28 @@ import {
 } from '../../lib/agenda'
 
 interface Props {
+  homepageAlert: { message: string; enabled: boolean } | null
   courses: Course[]
   totalDownloads: number
   agendaItems: AgendaItem[]
 }
 
 export default function AdminDashboard({
+  homepageAlert,
   courses: initialCourses,
   totalDownloads,
   agendaItems: initialAgendaItems,
 }: Props) {
   const router = useRouter()
-  const [activeTab, setActiveTab] = useState<'courses' | 'agenda'>('courses')
+  const [activeTab, setActiveTab] = useState<'courses' | 'agenda' | 'alert'>('courses')
+  const [alertDraft, setAlertDraft] = useState(homepageAlert)
+  const [savingAlert, setSavingAlert] = useState(false)
 
   // Listen to url query or hash to switch tabs
   useEffect(() => {
-    if (router.query.tab === 'agenda' || window.location.hash === '#agenda') {
+    if (router.query.tab === 'alert' || window.location.hash === '#alert') {
+      setActiveTab('alert')
+    } else if (router.query.tab === 'agenda' || window.location.hash === '#agenda') {
       setActiveTab('agenda')
     } else if (router.query.tab === 'courses' || window.location.hash === '#courses') {
       setActiveTab('courses')
@@ -288,6 +294,25 @@ export default function AdminDashboard({
     }
   }
 
+  async function saveAlert(event: React.FormEvent) {
+    event.preventDefault()
+    if (!alertDraft || savingAlert) return
+    setSavingAlert(true)
+    try {
+      const response = await fetch('/api/admin/homepage-alert', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(alertDraft),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Could not save the homepage alert.')
+      setAlertDraft(data)
+      showMsg(data.enabled ? 'Homepage alert saved and turned on.' : 'Homepage alert saved and turned off.')
+    } catch (error) {
+      showMsg(error instanceof Error ? error.message : 'Could not save the homepage alert.', 'error')
+    } finally {
+      setSavingAlert(false)
+    }
+  }
+
   async function handleLogout() {
     await fetch('/api/admin/logout', { method: 'POST', credentials: 'include' })
     router.push('/admin')
@@ -364,6 +389,13 @@ export default function AdminDashboard({
           >
             📅 School Agenda ({agendaItems.length})
           </button>
+          <button type="button" className={`admin-tab-btn ${activeTab === 'alert' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('alert')
+              router.replace('/admin/dashboard#alert', undefined, { shallow: true })
+            }}>
+            Homepage alert
+          </button>
         </nav>
 
         {/* Global Overview Stats */}
@@ -389,6 +421,30 @@ export default function AdminDashboard({
         {/* ═══════════════════════════════════════════════════════════════════════
             TAB 1: COURSES MANAGEMENT
            ═══════════════════════════════════════════════════════════════════════ */}
+        {activeTab === 'alert' && (
+          <section className="admin-card">
+            <h2>Homepage alert</h2>
+            {alertDraft ? (
+              <form onSubmit={saveAlert} className="form-group">
+                <label htmlFor="alert-message">Alert message</label>
+                <textarea id="alert-message" rows={4} maxLength={500} value={alertDraft.message}
+                  required={alertDraft.enabled} disabled={savingAlert}
+                  onChange={event => setAlertDraft({ ...alertDraft, message: event.target.value })} />
+                <label>
+                  <input type="checkbox" checked={alertDraft.enabled} disabled={savingAlert}
+                    onChange={event => setAlertDraft({ ...alertDraft, enabled: event.target.checked })} />
+                  {' '}Show alert on the homepage
+                </label>
+                <div>
+                  <button className="btn-submit" type="submit"
+                    disabled={savingAlert || (alertDraft.enabled && !alertDraft.message.trim())}>
+                    {savingAlert ? 'Saving…' : 'Save alert'}
+                  </button>
+                </div>
+              </form>
+            ) : <p role="alert">Could not load the homepage alert. Check the database setup and reload.</p>}
+          </section>
+        )}
         {activeTab === 'courses' && (
           <>
             {/* Quick Link Banner to School Agenda */}
@@ -823,10 +879,10 @@ export const getServerSideProps: GetServerSideProps = async ({ req }) => {
     const sb = supabaseAdmin()
 
     // Fetch courses
-    const { data: courses } = await sb
-      .from('courses')
-      .select('*')
-      .order('created_at', { ascending: false })
+    const [{ data: courses }, { data: homepageAlert }] = await Promise.all([
+      sb.from('courses').select('*').order('created_at', { ascending: false }),
+      sb.from('homepage_alert').select('message, enabled').eq('id', 1).single(),
+    ])
 
     // Fetch agenda items (newest first)
     let agendaItems: AgendaItem[] = []
@@ -848,6 +904,7 @@ export const getServerSideProps: GetServerSideProps = async ({ req }) => {
     return {
       props: {
         courses: courses || [],
+        homepageAlert,
         totalDownloads,
         agendaItems,
       },
@@ -856,6 +913,7 @@ export const getServerSideProps: GetServerSideProps = async ({ req }) => {
     return {
       props: {
         courses: [],
+        homepageAlert: null,
         totalDownloads: 0,
         agendaItems: [],
       },

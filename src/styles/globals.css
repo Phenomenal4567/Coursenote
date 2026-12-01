@@ -525,6 +525,18 @@ h1 .highlight {
   padding: 2rem clamp(1rem, 4vw, 2rem) 4rem;
 }
 
+.homepage-alert {
+  position: fixed; top: 40%; left: 50%; transform: translateX(-50%);
+  z-index: 9999; display: flex; align-items: flex-start; gap: .8rem;
+  padding: 1rem; width: min(24rem, calc(100% - 2rem)); max-height: 50vh; overflow-y: auto;
+  border-radius: 12px; background: var(--surface); border: 1px solid var(--border);
+  color: var(--text); font-size: .95rem; box-shadow: 0 8px 30px rgba(0,0,0,.3);
+}
+.homepage-alert p { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; }
+.homepage-alert button {
+  background: var(--bg2); color: var(--text); border: 1px solid var(--border);
+  border-radius: 6px; padding: .3rem .6rem; cursor: pointer;
+}
 .admin-card {
   background: var(--surface);
   border: 1px solid var(--border);

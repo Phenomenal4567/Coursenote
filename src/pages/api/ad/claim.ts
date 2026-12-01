@@ -12,8 +12,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(429).json({ error: 'Too many claim attempts. Please try again later.' })
   }
   try {
-    const result = await getDownloadAccess(req, true)
+    const result = await getDownloadAccess(req, 'claim')
     if (!result) return res.status(400).json({ error: 'Allow cookies and reload CourseNotes to claim your reward.' })
+    if (!result.access.expiresAt) {
+      return res.status(409).json({ error: 'Copy the write-up, switch to WhatsApp and return before claiming.', step: result.access.step })
+    }
     return res.json(result.access)
   } catch {
     return res.status(503).json({ error: 'Could not save your reward. Please try again.' })

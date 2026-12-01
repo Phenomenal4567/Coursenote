@@ -8,16 +8,17 @@ import PDFCard from '../components/PDFCard'
 import AdGateModal from '../components/AdGateModal'
 import ShareToast from '../components/ShareToast'
 import { supabase, Course } from '../lib/supabase'
-import StellaToast from '../components/StellaToast'
+import HomepageAlert from '../components/HomepageAlert'
 
 import { prepareRewardBrowser, type DownloadAccess } from '../lib/download-access'
 
 interface Props {
+  alertMessage: string | null
   initialCourses: Course[]
   totalDownloads: number
 }
 
-export default function Home({ initialCourses, totalDownloads }: Props) {
+export default function Home({ initialCourses, totalDownloads, alertMessage }: Props) {
   const [courses] = useState<Course[]>(initialCourses)
 
   const [search, setSearch] = useState('')
@@ -27,7 +28,7 @@ export default function Home({ initialCourses, totalDownloads }: Props) {
 
   const [access, setAccess] = useState<DownloadAccess | null>(null)
   const statusVersion = useRef(0)
-  const isUnlocked = Boolean(access?.permanent || access?.expiresAt)
+  const isUnlocked = Boolean(access?.expiresAt)
   const [pendingFileId, setPendingFileId] = useState<string | null>(null)
 
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null)
@@ -115,8 +116,8 @@ export default function Home({ initialCourses, totalDownloads }: Props) {
   // ─────────────────────────────────────────
   async function handleDownload(id: string) {
     try {
-      const current = access ?? await refreshAccess()
-      if (current.permanent || current.expiresAt) await executeDownload(id)
+      const current = access?.expiresAt ? access : await refreshAccess()
+      if (current.expiresAt) await executeDownload(id)
       else setPendingFileId(id)
     } catch {
       showToast('Could not check download access. Please try again.', 'error')
@@ -205,15 +206,13 @@ export default function Home({ initialCourses, totalDownloads }: Props) {
         </section>
 
         {/* UNLOCK BANNER */}
-        {access && isUnlocked && (
+        {access?.expiresAt && (
           <div className="unlock-banner show">
-            {access.permanent ? 'Unlimited downloads unlocked! Ads permanently removed.' : access.expiresAt && (
-              <span>Ad-free downloads are active. The share prompt returns on{' '}
-                <time dateTime={access.expiresAt}>{new Date(access.expiresAt).toLocaleString(undefined, {
-                  dateStyle: 'medium', timeStyle: 'short',
-                })}</time> unless you reach five downloads first.
-              </span>
-            )}
+            <span>Ad-free downloads are active. The share prompt returns on{' '}
+              <time dateTime={access.expiresAt}>{new Date(access.expiresAt).toLocaleString(undefined, {
+                dateStyle: 'medium', timeStyle: 'short',
+              })}</time>.
+            </span>
           </div>
         )}
 
@@ -276,11 +275,11 @@ export default function Home({ initialCourses, totalDownloads }: Props) {
       </main>
 
       {/* AD MODAL */}
-      {pendingFileId && <AdGateModal onClose={() => setPendingFileId(null)} onClaim={handleClaim} />}
+      {pendingFileId && <AdGateModal initialStep={access?.step ?? 'copy'} onClose={() => setPendingFileId(null)} onClaim={handleClaim} />}
 
       {/* SHARE */}
       <ShareToast />
-      <StellaToast />
+      {alertMessage && <HomepageAlert key={alertMessage} message={alertMessage} />}
       {/* TOAST */}
       {toast && (
         <div
@@ -308,10 +307,10 @@ export default function Home({ initialCourses, totalDownloads }: Props) {
 export const getServerSideProps: GetServerSideProps = async ({ req, res }) => {
   prepareRewardBrowser(req.cookies, res)
   try {
-    const { data: courses } = await supabase
-      .from('courses')
-      .select('*')
-      .order('created_at', { ascending: false })
+    const [{ data: courses }, { data: alert }] = await Promise.all([
+      supabase.from('courses').select('*').order('created_at', { ascending: false }),
+      supabase.from('homepage_alert').select('message').eq('id', 1).eq('enabled', true).maybeSingle(),
+    ])
 
     const totalDownloads =
       (courses || []).reduce((sum, c) => sum + (c.download_count || 0), 0)
@@ -319,6 +318,7 @@ export const getServerSideProps: GetServerSideProps = async ({ req, res }) => {
     return {
       props: {
         initialCourses: courses || [],
+        alertMessage: alert?.message ?? null,
         totalDownloads,
       },
     }
@@ -326,6 +326,7 @@ export const getServerSideProps: GetServerSideProps = async ({ req, res }) => {
     return {
       props: {
         initialCourses: [],
+        alertMessage: null,
         totalDownloads: 0,
       },
     }

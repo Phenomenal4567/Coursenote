@@ -6,7 +6,6 @@ A free engineering course notes platform with an optional download reward for pr
 
 - 📚 PDF library with search & filters (level, semester, sort)
 - 🔒 24-hour ad-free reward for sharing EaseFlow on WhatsApp Status
-- 🎁 After five completed downloads, the ad gate is permanently lifted
 - 🌙 Dark/light theme with localStorage persistence
 - 📱 Fully mobile-responsive (320px–1440px)
 - 🔗 Share prompt (WhatsApp + copy link)
@@ -42,7 +41,8 @@ npm install
 
 1. Go to [supabase.com](https://supabase.com) and create a new project
 2. Go to **SQL Editor** and run `prisma/schema.sql`
-3. Run `prisma/functions.sql` and `prisma/share_reward.sql`. Existing installations only need the new `prisma/share_reward.sql` migration before deploying this update.
+3. Run `prisma/functions.sql` and `prisma/share_reward.sql`. On existing installations, apply the updated `prisma/share_reward.sql` before deploying, even if an earlier version was applied. Reapplying it preserves claims made through the updated flow.
+   Run `prisma/homepage_alert.sql` to enable the admin-managed homepage alert.
 4. Go to **Storage** → Create bucket named `course-pdfs` → Set to **Private**
 
 ### 3. Environment Variables
@@ -86,6 +86,8 @@ Add all env variables in the Vercel dashboard.
 
 ## Admin Usage
 
+Under **Homepage alert**, edit the message, select or clear **Show alert on the homepage**, then choose **Save alert**. Turning it off keeps the message for later.
+
 1. Go to `/admin` and enter your password
 2. **Upload**: Fill in course details + select PDF → click Upload
 3. **Edit**: Click Edit on any row, update details, optionally replace PDF
@@ -96,9 +98,9 @@ Add all env variables in the Vercel dashboard.
 
 ## Ad Gate Flow
 
-Students can download or share the flyer, copy the write-up, post both to WhatsApp Status, and select **I have posted it**. This honour-based confirmation grants 24 hours from the first claim. Claims during that window keep the original expiry. A fresh post can earn a new period after expiry.
+Students download or share the flyer and copy the write-up. After the CourseNotes tab becomes hidden and visible again, they can select **I have posted it**. Copying and returning are browser-reported actions. WhatsApp does not confirm publication. Explicit confirmation grants 24 hours from the first claim. Repeat claims keep the original expiry. After expiry, the steps must be completed again.
 
-Temporary rewards are stored in Supabase and identified by an HTTP-only browser cookie. Clearing the cookie or changing browsers loses access to that reward. The existing permanent unlock uses five server-recorded downloads and the existing IP-based session ID. CourseNotes has no student accounts or paid plans.
+Temporary rewards are stored in Supabase and identified by an HTTP-only browser cookie. Clearing the cookie or changing browsers loses access to that reward. Legacy lifetime unlocks and earlier share rewards no longer grant downloads. Download history is retained for statistics. CourseNotes has no student accounts or paid plans.
 
 ---
 

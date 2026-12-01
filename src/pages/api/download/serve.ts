@@ -82,7 +82,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(502).json({ error: 'Failed to fetch file from storage' })
   }
 
-  // Record a delivered PDF before the browser refreshes the five-download entitlement.
+  // Record the delivered PDF for download statistics.
   const buffer = Buffer.from(await fileRes.arrayBuffer())
   const { error: creditError } = await sb.from('verified_downloads')
     .insert({ session_id: payload.sessionId, file_id: course.id })

@@ -6,7 +6,7 @@ import { generateSessionId, hashToken } from './auth'
 import { supabaseAdmin } from './supabase'
 
 export interface DownloadAccess {
-  permanent: boolean
+  step: 'copy' | 'leave' | 'confirm'
   expiresAt: string | null
   checkedAt: string
 }
@@ -35,15 +35,16 @@ export function downloadIp(req: IncomingMessage) {
 
 type AccessResult = { access: DownloadAccess; sessionId: string }
 
+type ShareAction = 'copied' | 'returned' | 'claim'
 export function getDownloadAccess(req: NextApiRequest): Promise<AccessResult>
-export function getDownloadAccess(req: NextApiRequest, claim: true): Promise<AccessResult | null>
-export async function getDownloadAccess(req: NextApiRequest, claim = false) {
+export function getDownloadAccess(req: NextApiRequest, action: ShareAction): Promise<AccessResult | null>
+export async function getDownloadAccess(req: NextApiRequest, action: ShareAction | 'status' = 'status') {
   const sessionId = generateSessionId(downloadIp(req))
   const id = browserId(req.cookies)
-  if (claim && !id) return null
+  if (action !== 'status' && !id) return null
 
-  const { data, error } = await supabaseAdmin().rpc('download_access', {
-    p_session_id: sessionId, p_browser_key: id ? hashToken(id) : null, p_claim: claim,
+  const { data, error } = await supabaseAdmin().rpc('status_share_access', {
+    p_browser_key: id ? hashToken(id) : null, p_action: action,
   })
   if (error || !data) throw new Error('Could not read download access')
   return { access: data as DownloadAccess, sessionId }
