@@ -176,7 +176,7 @@ export default function AdGateModal({ initialStep, onClose, onClaim }: Props) {
         <h2 id="reward-title" className="modal-title">Share EaseFlow to remove ads</h2>
         <button type="button" className="reward-close" onClick={onClose} disabled={claiming} aria-label="Close">×</button>
       </header>
-      <p>Get 24 hours of ad-free CourseNotes downloads in this browser.</p>
+      <p>Get 24 hours of ad-free material downloads in this browser.</p>
       <img src={FLYER} alt="EaseFlow flyer promoting quotations, invoices, receipts and transaction tracking" width="2000" height="2000" />
       <ol>
         <li>Save the flyer or share it directly from your device.

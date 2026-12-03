@@ -1,11 +1,14 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import Head from 'next/head'
+import { brand } from '../lib/brand'
 import Link from 'next/link'
 import { GetServerSideProps } from 'next'
 import { useRouter } from 'next/router'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
-import { supabase, AgendaItem } from '../lib/supabase'
+import type { AgendaItem } from '../lib/supabase'
+import { agendaForDevice } from '../lib/agenda-publication'
+import { campusDevice } from '../lib/campus-session'
 import {
   formatLagosDateTime,
   toLagosInputDateTime,
@@ -35,6 +38,7 @@ export default function AgendaPage({
 }: Props) {
   const router = useRouter()
   const [updates, setUpdates] = useState<AgendaItem[]>(initialUpdates)
+  useEffect(() => setUpdates(initialUpdates), [initialUpdates])
   const [search, setSearch] = useState((router.query.q as string) || '')
   const [statusFilter, setStatusFilter] = useState<'all' | 'upcoming' | 'announcements' | 'past'>('all')
   const [isRefreshing, setIsRefreshing] = useState(false)
@@ -181,12 +185,11 @@ export default function AgendaPage({
   return (
     <>
       <Head>
-        <title>School Agenda — CourseNotes</title>
+        <title>{'Campus agenda · ' + brand.name}</title>
         <meta
           name="description"
           content="Live school updates, assignment submission deadlines, test schedules, and faculty notices in Africa/Lagos time."
         />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
 
       <Navbar />
@@ -227,7 +230,7 @@ export default function AgendaPage({
                 textDecoration: 'none',
               }}
             >
-              Open Admin Dashboard ↗
+              Manage agenda
             </Link>
           </div>
         )}
@@ -394,6 +397,8 @@ export default function AgendaPage({
                   <div className="agenda-card-header">
                     <h2 className="agenda-card-title">{update.title}</h2>
                     <div className="agenda-badges">
+                      {update.pinned && <strong>Pinned</strong>}
+                      {update.priority && update.priority !== 'normal' && <strong>{update.priority}</strong>}
                       {status === 'upcoming' && (
                         <span className="agenda-badge upcoming">⏳ Upcoming</span>
                       )}
@@ -424,10 +429,17 @@ export default function AgendaPage({
                   {/* Message Body */}
                   <div className="agenda-message-text">{update.message}</div>
 
+                  {update.attachments?.map((file,index) => <p key={index}>
+                    {file.url ? <a href={file.url} target="_blank" rel="noopener noreferrer">{file.name}</a> : <>
+                      <a href={'/api/agenda/file?item='+update.id+'&index='+index}>Download {file.name}</a>
+                      {file.path && /\.(pdf|png|jpe?g)$/i.test(file.path) && <> · <a target="_blank" rel="noopener noreferrer" href={'/api/agenda/file?item='+update.id+'&index='+index+'&preview=1'}>Preview</a></>}
+                    </>}
+                  </p>)}
+
                   {/* Card Meta Footer */}
                   <div className="agenda-card-meta">
                     <span className="agenda-meta-posted">
-                      <span>🗓️</span> Posted on {formatLagosDateTime(update.created_at)}
+                      <span>🗓️</span> Posted on {formatLagosDateTime(update.publish_at || update.created_at)}
                     </span>
                     {update.updated_at && update.updated_at !== update.created_at && (
                       <span>(Updated)</span>
@@ -591,67 +603,13 @@ export default function AgendaPage({
   )
 }
 
-export const getServerSideProps: GetServerSideProps = async ({ req, query }) => {
-  const token = req.cookies?.admin_token
-  const isAdmin = Boolean(token && verifyAdminToken(token))
-
-  const page = Math.max(1, parseInt(String(query.page || '1'), 10) || 1)
-  const limit = ITEMS_PER_PAGE
-  const from = (page - 1) * limit
-  const to = from + limit - 1
-  const search = typeof query.q === 'string' ? query.q.trim() : ''
-
+export const getServerSideProps: GetServerSideProps = async ({ req,res,query }) => {
+  const isAdmin = Boolean(req.cookies.admin_token && verifyAdminToken(req.cookies.admin_token))
+  const page = Math.max(1,Math.min(10000,parseInt(String(query.page),10)||1))
   try {
-    let dbQuery = supabase
-      .from('agenda_items')
-      .select('*', { count: 'exact' })
-      .order('created_at', { ascending: false })
-
-    if (search) {
-      dbQuery = dbQuery.or(`title.ilike.%${search}%,message.ilike.%${search}%`)
-    }
-
-    dbQuery = dbQuery.range(from, to)
-
-    const { data, count, error } = await dbQuery
-
-    if (error) {
-      return {
-        props: {
-          initialUpdates: [],
-          total: 0,
-          currentPage: page,
-          totalPages: 1,
-          error: error.message,
-          isAdmin,
-        },
-      }
-    }
-
-    const total = count || 0
-    const totalPages = Math.max(1, Math.ceil(total / limit))
-
-    return {
-      props: {
-        initialUpdates: data || [],
-        total,
-        currentPage: page,
-        totalPages,
-        error: null,
-        isAdmin,
-      },
-    }
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Database connection error'
-    return {
-      props: {
-        initialUpdates: [],
-        total: 0,
-        currentPage: page,
-        totalPages: 1,
-        error: message,
-        isAdmin,
-      },
-    }
+    const result=await agendaForDevice(campusDevice(req,res),page,ITEMS_PER_PAGE,String(query.q||''),String(query.item||''))
+    return {props:{initialUpdates:result.updates,total:result.total,currentPage:page,totalPages:Math.max(1,result.totalPages),error:null,isAdmin}}
+  } catch {
+    return {props:{initialUpdates:[],total:0,currentPage:page,totalPages:1,error:'Please try again shortly.',isAdmin}}
   }
 }

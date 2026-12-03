@@ -1,0 +1,161 @@
+# MELNEST Campus — Implementation Tracker
+
+> **Current Status:** Phase 2 Complete — Stopped for Product Owner Review  
+> **Production Database Modified?** No (`0` changes executed)  
+> **Original Green Branding Preserved?** Yes (`public/branding/*` untouched)  
+> **Custom Domain Hardcoded?** No (retaining existing HTTPS deployment URL via environment config)  
+> **Latest Build & Verification:** `npx tsc --noEmit` (0 errors), `npm run build` (0 errors), production HTTP smoke test passed across all active routes
+
+---
+
+## Status Legend
+
+- `[x]` Completed & verified
+- `[~]` Partial uncommitted draft exists in working tree — requires reconciliation/completion in its target phase
+- `[ ]` Pending implementation
+
+---
+
+## Phase 1 — Audit and Preparation *(COMPLETE)*
+
+- [x] **1.1** Inspect repository structure, Git history (`HEAD` `09fbf39`), uncommitted working-tree changes, `package.json`, `next.config.js`, `tsconfig.json`, and `.vercel/project.json`.
+- [x] **1.2** Perform strictly read-only inspection of live Supabase PostgreSQL tables (`courses`: 10 rows, `download_tokens`: 302 rows, `verified_downloads`: 276 rows, `agenda_items`: 4 rows, `status_share_rewards`: 2 rows, `homepage_alert`: 1 row; confirmed `0` `campus_*` tables exist in production yet).
+- [x] **1.3** Inspect Supabase Storage (`course-pdfs` private bucket, 50 MB limit, 10 live PDF files) and single-use JWT download/ad-gate mechanisms.
+- [x] **1.4** Visually and technically inspect original green MELNEST branding files in `public/branding/` and untracked purple drafts in `public/branding/campus/`.
+- [x] **1.5** Run read-only TypeScript verification (`npx tsc --noEmit`) — identified 10 strict-null errors and missing routes/RPCs in uncommitted working-tree drafts.
+- [x] **1.6** Cross-check LASUSTECH's official 5-college academic hierarchy against draft SQL seed and document discrepancies (COBAS umbrella departments vs. programmes, COA/COEDT 500L levels, missing programmes, missing semesters & course catalogue).
+- [x] **1.7** Create `MELNEST-CAMPUS-MASTER-PLAN.md`, `IMPLEMENTATION-TRACKER.md`, `ARCHITECTURE-DECISIONS.md`, and `AGENT-HANDOVER.md`.
+
+---
+
+## Phase 2 — Complete Rebranding & Visual Identity *(COMPLETE)*
+
+- [x] **2.1** Preserve original green MELNEST assets in `public/branding/` untouched; generate complete purple MELNEST Campus asset suite in `public/branding/campus/`:
+  - [x] Square icon marks (`mark-light.png`, `mark-dark.png`, `icon-192.png`, `icon-512.png`, `maskable-192.png`, `maskable-512.png`, `apple-touch-icon.png`, `favicon-16.png`, `favicon-32.png`, `favicon.ico`, `badge-72.png`, `social.png`).
+  - [x] Horizontal lockups with `MELNEST` + `CAMPUS` designation for light & dark backgrounds (`logo-light.png`, `logo-dark.png`).
+- [x] **2.2** Expand centralized `src/lib/brand.ts` with official palette tokens (`#7C3AED`, `#4C1D95`, `#6D28D9`, `#A78BFA`, `#EDE9FE`, `#F5F3FF`, `#FFFFFF`, `#111827`, `#6B7280`), product statement, tagline (`"Everything campus. One place."`), and `"A product of MELNEST"` attribution (zero hardcoded `campus.melnest.com.ng`, zero dead ecosystem links).
+- [x] **2.3** Align `src/styles/globals.css`, `src/styles/campus.css`, `src/pages/_document.tsx`, and `src/pages/_app.tsx`:
+  - Imported `campus.css` in `_app.tsx`.
+  - Eliminated light/dark hydration flash via pre-paint inline theme script in `_document.tsx` matching `_app.tsx`.
+  - Applied official light (`#F5F3FF` / `#FFFFFF`) and dark (`#12101B` / `#1F1B2E`) purple/neutral palette with semantic colors.
+- [x] **2.4** Updated public-facing and admin branding across homepage (`src/pages/index.tsx`), header (`Navbar.tsx`), footer (`Footer.tsx`), admin login (`src/pages/admin/index.tsx`), admin dashboard (`src/pages/admin/dashboard.tsx`), campus layout (`CampusLayout.tsx`), share prompt (`ShareToast.tsx`), offline page (`public/offline.html`), manifest (`public/manifest.webmanifest`), and custom `src/pages/404.tsx` / `src/pages/500.tsx` error pages. Fixed broken `/admin/agenda` link and added live-DB pre-migration fallback in `src/lib/agenda-publication.ts`.
+- [x] **2.5** Removed accidental empty brace-expansion folder `{public,src`, moved `@types/web-push` to `devDependencies`, resolved all 10 pre-existing strict-null TypeScript errors, verified `npx tsc --noEmit` + `npm run build` + production HTTP smoke tests, and created Phase 2 Git checkpoint.
+
+---
+
+## Phase 3 — Academic Structure & Account-Free Onboarding
+
+- [~] **3.1** Reconcile & finalize `prisma/campus-academics.sql`:
+  - Verify all 5 LASUSTECH colleges (`COET`, `COBAS`, `CASS`, `COEDT`, `COA`).
+  - Properly model umbrella Departments vs. taught Programmes (e.g., *Biological Sciences* → Botany/Zoology/Microbiology; *Chemical Sciences* → Chemistry/Industrial Chemistry/Biochemistry; *Mathematical Sciences* → Mathematics/Industrial Mathematics/Statistics; *Insurance & Actuarial Science*; *Mass Communication / Media*).
+  - Include missing LASUSTECH programmes (*Animal Breeding and Genetics*, *Computer Application Technology*, *Biotechnology and Food Technology*) and accurate `100`–`500` levels for COA, COET, and 5-year COEDT programmes.
+  - Add `campus_semesters` (`1st`, `2nd`) and `campus_course_catalogue` tables with `ON DELETE RESTRICT` integrity guards.
+- [ ] **3.2** Build 6-step account-free Student Onboarding flow (`Welcome` → `University [auto-preselected LASUSTECH]` → `College` → `Department [→ Programme when >1]` → `Academic Level` → `Complete`):
+  - Zero email, phone, password, matric number, or OAuth prompts.
+- [~] **3.3** Harden anonymous preference persistence (`campus_device` `httpOnly` cookie + `localStorage` auto-sync + `/api/academics`):
+  - Add `/preferences` page and quick 1-tap **Academic Level Update** that keeps university/college/department intact.
+  - Implement short-lived 6-character **Device Pairing Code** (`campus_pairing_codes`) alongside JSON export/import for multi-device students, with clear privacy/storage boundary notes.
+
+---
+
+## Phase 4 — Cross-Platform PWA & Personalized Student Experience
+
+- [~] **4.1** Complete PWA manifest (`public/manifest.webmanifest`), Service Worker (`public/sw.js`), and Offline Fallback (`public/offline.html`):
+  - Register `/sw.js` globally in `_app.tsx` with automatic update detection banner (`SKIP_WAITING` + cache busting so no stale CourseNote assets persist).
+  - Cache app shell, `/offline.html`, `/exam`, and eligible previously viewed static content with minimal bandwidth usage.
+  - Implement Android `beforeinstallprompt` install card + dedicated iOS/iPadOS `Share → Add to Home Screen` visual guide (accessible from onboarding/More settings), while keeping normal browser usage 100% unobstructed.
+- [ ] **4.2** Complete student navigation & missing pages so zero links 404:
+  - Bottom mobile nav (`Home`, `Materials`, `Agenda`, `Student Voice`, `More`) with iPhone `env(safe-area-inset-*)` support + clean desktop navigation + header notification bell with unread count.
+  - Create `src/pages/more.tsx` linking to Help & Requests, Notifications, Bookmarks, Download History, Exam Practice (`/exam`), Academic Preferences, Install App guide, Notification Settings, Appearance Settings, About MELNEST Campus, Privacy Notice, and Contact/Support.
+- [ ] **4.3** Build Personalized Student Dashboard (`src/pages/index.tsx`):
+  - Display selected university, college/department, and level; recently uploaded materials for the student's group + university-wide items; upcoming agendas; pinned updates; active polls; unread notifications; recent admin replies; quick links (Help & Requests, Exam Practice); and preserved `HomepageAlert` compatibility.
+  - Include non-destructive **"Browse another department / level"** switcher that does not overwrite saved preferences.
+- [~] **4.4** Build dedicated Course Materials experience (`src/pages/materials.tsx` + `/api/campus/materials.ts`):
+  - Fix strict TypeScript null checks in `src/lib/campus-materials.ts` and `src/pages/api/campus/materials.ts`.
+  - Support all 9 resource categories, search, filter by semester/course/category/level, in-browser PDF preview, bookmarks, download history, **"Report broken/incorrect resource"**, and **"Request unavailable material"** prefilled links.
+  - Upgrade `/api/download/serve.ts` to validate & redeem the single-use 60s JWT, record `verified_downloads` (with `device`), increment `download_count`, and redirect (`302`) to a 60s signed Supabase Storage download URL (`{ download: filename }`) so 12–50 MB PDFs never fail Vercel's 4.5 MB serverless response limit.
+
+---
+
+## Phase 5 — Advanced Advertisement Management System
+
+- [~] **5.1** Complete campaign database schema & RPCs in `prisma/campus-platform.sql`:
+  - Add missing `campus_ad_summary` analytics RPC (impressions, link clicks, recorded task completions, total grants, active grants, expired grants per campaign).
+  - Add signed flyer upload & serving endpoint (`/api/campus/campaign-image.ts`) with image size/type optimization.
+- [ ] **5.2** Wire server-side campaign access enforcement into `/api/download/request.ts` & `/api/download/status.ts`:
+  - Honor global `ads` enable/disable immediately.
+  - Respect per-material `protected` flag (`false` = free direct download).
+  - Enforce configurable durations (minutes, hours, days, weeks, custom) and `retain_grants` / `grant_cutoff` when ads are re-enabled.
+- [ ] **5.3** Upgrade student Campaign Gate Modal (`AdGateModal.tsx` / `CampaignModal.tsx`):
+  - Render dynamic campaign flyer, text, instructions, ordered tasks (`view`, `visit`, `download`, `copy`, `share` with Web Share API + fallback, custom activity confirmation), and clear remaining access countdown banner.
+  - Explicitly avoid false claims that external actions (e.g., WhatsApp Status posts) are independently verified.
+- [ ] **5.4** Build Admin Campaign Manager & Analytics UI (create, edit, reorder tasks, schedule start/end, pause/resume, archive/delete, target by academic hierarchy, live preview before publish, and honest performance telemetry).
+
+---
+
+## Phase 6 — Enhanced Agenda & Cross-Platform Push Notifications
+
+- [~] **6.1** Finalize `prisma/campus-notifications.sql` & Agenda enhancements:
+  - Add agenda category/type field supporting all 10 communication types (Lecture, Exam Timetable, Assignment Reminder, Practical Schedule, Academic Deadline, School Event, Timetable Change, Emergency Announcement, Departmental Info, General University Update).
+  - Support multiple validated attachments (PDF, DOCX/DOC, XLSX/XLS, PNG, JPEG via signed upload + external HTTPS links) with student inline preview & download.
+  - Support scheduled `publish_at`, `expires_at`, `priority`, `pinned`, `publication_state` (`draft`, `published`, `archived`), multi-group `audiences`, and explicit `"Notify students about update"` checkbox on edits.
+- [~] **6.2** Complete VAPID Web Push & Student Inbox (`src/lib/push-notifications.ts`, `src/pages/notifications.tsx`, `PushPreferences.tsx`):
+  - Generate/configure VAPID keypair instructions (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`) + optional `CRON_SECRET`.
+  - Ensure changing academic preferences automatically updates audience matching on `campus_profiles` for existing `campus_push_subscriptions`.
+  - Add clear iOS 16.4+ Home Screen installation & permission setup steps.
+- [~] **6.3** Complete Dedicated Admin Notification Centre (`src/pages/admin/notifications.tsx`):
+  - Support all 9 notification types, targeting (`Everyone`, University, College, Department, Programme, Level, multiple groups, or individual anonymous device), optional icon/image & deep-link destination, immediate or scheduled (`Africa/Lagos` WAT) delivery, preview + audience confirmation step, history, and delivery attempt / accepted / failed / read statistics.
+
+---
+
+## Phase 7 — Student Communication: Help & Requests + Student Voice
+
+- [~] **7.1** Harden & complete **Help & Requests** (`src/pages/help.tsx`, `src/pages/admin/help.tsx`, `/api/campus/help.ts`, `/api/campus/help-file.ts`):
+  - Fix strict TypeScript null error in `help.ts`.
+  - Support all 10 request categories, file/image attachments on both student and admin messages, unique reference number (`#1001`) + cryptographic **Request Recovery Code** so students can recover threads if cookies are cleared, status transitions (`pending`, `in progress`, `resolved`, `closed`, reopen, archive/delete), admin alerts for new requests, and push/inbox notification to student on admin reply.
+- [~] **7.2** Complete **Student Voice** (`src/pages/voice.tsx`, `/api/campus/voice.ts`, Admin Moderation & Polls UI):
+  - Fix strict TypeScript null errors in `voice.ts`.
+  - **Anonymous Discussions:** Per-thread salted pseudonymous display labels (never exposing `device_id`), PII/phone/email filter, reporting modal, and full independent admin switches (entire Student Voice on/off, discussions on/off, new posts on/off, comments on/off, pre-moderation on/off, active open/close window, rate limit, approve/reject/hide/pin/close/archive/delete/restrict abusive session).
+  - **Anonymous Polls:** Single-choice & multiple-choice polls, academic group targeting, open/close dates, public/hidden results toggle, manual close/archive, voting statistics, and server-side per-device duplicate-vote prevention with honest account-free disclaimers.
+
+---
+
+## Phase 8 — Complete Administrative Dashboard, Multi-University & Optimization
+
+- [ ] **8.1** Build unified MELNEST Campus Administrative Dashboard (`src/pages/admin/dashboard.tsx` + navigation across admin modules):
+  - **Overview:** Active anonymous devices (explicitly labeled as anonymous browser/device profiles, not verified individuals), device distribution by academic group, total materials, downloads, published announcements, active campaigns, task completions, active grants, pending requests, discussions, active polls, push subscriptions, and dispatch stats.
+  - **Academic Structure Manager:** Full CRUD for Universities, Colleges, Departments, Programmes, Levels, Semesters, and Courses with foreign-key deletion protection.
+  - **Content & Engagement Managers:** Multi-upload/featured/scheduled Materials manager, Agenda manager, Campaign manager, Notification Centre, Help & Requests desk, Student Voice moderation & Polls manager.
+  - **Platform Settings & Audit Logs:** Branding info, feature availability toggles, ad/notification/Student Voice settings, upload limits, default academic settings, contact info, Maintenance Mode toggle, and searchable `campus_audit` log table.
+- [ ] **8.2** Security & Low-End Mobile Optimization:
+  - Upgrade `verifyAdminPassword` in `src/lib/auth.ts` to timing-safe comparison + bcrypt hash support.
+  - Verify RLS policies, CSRF Origin checks, `nosniff`/CSP attachment headers, database indexes, query pagination, and bundle sizes for low-end Android devices and slow connections.
+
+---
+
+## Phase 9 — Testing, Production Readiness & Final Report
+
+- [ ] **9.1** Automated Verification:
+  - `npx tsc --noEmit` (0 errors), `npm run lint` (0 errors), `npm run build` (clean production build, verify client bundle sizes and zero leaked server env vars).
+  - Verify SQL migration scripts in `prisma/` are idempotent, ordered, and preserve 100% of existing `courses`, `agenda_items`, `verified_downloads`, `status_share_rewards`, and `homepage_alert` schemas/rows.
+- [ ] **9.2** Functional & Cross-Viewport Verification:
+  - Test onboarding persistence, multi-device pairing, temporary department browsing, protected vs. unprotected downloads, ad grant expiry, agenda attachments & notification triggers, Help & Requests privacy + recovery code, Student Voice moderation toggles + polls, multi-university data isolation, admin authorization, Maintenance Mode, and Light/Dark modes across `360px` mobile and `1440px` desktop viewports.
+- [ ] **9.3** Author Final Implementation Report (Section 22 deliverables, honest physical-device testing matrix, deployment runbook, and future `campus.melnest.com.ng` DNS/redirect guide).
+
+---
+
+## Appendix: Working-Tree File Inventory Snapshot (At End of Phase 1)
+
+| File / Path | Git Status | Phase 1 Assessment |
+|---|---|---|
+| `package.json`, `package-lock.json` | Modified | Added `web-push@^4.0.0` & `@types/web-push@^3.6.4` (move `@types/web-push` to `devDependencies` in Phase 2) |
+| `prisma/campus-academics.sql` | Untracked | Needs LASUSTECH dept/programme/level fixes + semesters & course catalogue in Phase 3 |
+| `prisma/campus-notifications.sql` | Untracked | Solid push queue & inbox schema; add agenda category column in Phase 6 |
+| `prisma/campus-platform.sql` | Untracked | Needs `campus_ad_summary` RPC, `recovery_code_hash` on requests, `campus_pairing_codes`, and higher admin `upload_mb` ceiling in Phases 3–7 |
+| `public/branding/*` (5 files) | Untracked | Original green MELNEST masters — **keep 100% untouched** |
+| `public/branding/campus/*` (10 files) | Untracked | Draft purple marks — add light/dark wordmark lockups & missing icon sizes in Phase 2 |
+| `public/manifest.webmanifest`, `sw.js`, `offline.html` | Untracked | Good PWA baseline — wire SW registration, update toast, and `/materials` route in Phase 4 |
+| `src/lib/brand.ts`, `site-url.ts`, `campus-*.ts` | Untracked | Good helpers; fix strict null checks in `campus-materials.ts` and expand `brand.ts` in Phases 2–5 |
+| `src/pages/api/campus/*`, `src/pages/api/admin/*` | Untracked / Modified | Fix TS null errors (`help.ts`, `materials.ts`, `voice.ts`), add `campaign-image.ts`, wire `/api/download/request.ts` in Phases 4–7 |
+| `src/components/Navbar.tsx`, `Footer.tsx`, `_document.tsx` | Modified | Links to `/materials`, `/voice`, `/more` currently 404 — resolve in Phases 2–4 |
+| `src/pages/index.tsx`, `src/pages/admin/dashboard.tsx` | Unmodified / Minimal | Still legacy CourseNotes UI — transform in Phases 4 & 8 |

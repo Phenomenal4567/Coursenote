@@ -2,6 +2,8 @@ import { useState } from 'react'
 import Head from 'next/head'
 import { useRouter } from 'next/router'
 import Navbar from '../../components/Navbar'
+import BrandMark from '../../components/BrandMark'
+import { brand } from '../../lib/brand'
 
 export default function AdminLogin() {
   const [password, setPassword] = useState('')
@@ -37,16 +39,17 @@ export default function AdminLogin() {
 
   return (
     <>
-      <Head><title>Admin Login — CourseNotes</title></Head>
+      <Head><title>{'Administrator sign in · ' + brand.name}</title></Head>
       <Navbar />
       <div className="login-page">
         <div className="login-card">
           <div className="login-logo">
-            <div className="nav-logo-icon">📚</div>
-            <span style={{ fontFamily: 'Clash Display, sans-serif', fontSize: '1.3rem', fontWeight: 700 }}>
-              Admin Panel
-            </span>
+            <BrandMark />
           </div>
+          <h1 className="admin-login-title">Administrator sign in</h1>
+          <p style={{ fontSize: '.85rem', color: 'var(--text2)', textAlign: 'center', marginBottom: '1.25rem' }}>
+            {brand.tagline}
+          </p>
 
           {error && (
             <div className="alert alert-error">
@@ -68,9 +71,12 @@ export default function AdminLogin() {
               />
             </div>
             <button className="btn-submit" type="submit" disabled={loading} style={{ width: '100%' }}>
-              {loading ? 'Logging in…' : 'Login →'}
+              {loading ? 'Signing in…' : 'Sign in'}
             </button>
           </form>
+          <p style={{ fontSize: '.78rem', color: 'var(--text3)', textAlign: 'center', marginTop: '1.25rem' }}>
+            {brand.attribution}
+          </p>
         </div>
       </div>
     </>

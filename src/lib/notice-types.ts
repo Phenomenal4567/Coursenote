@@ -1,0 +1,1 @@
+export const noticeTypes=['General announcement','Emergency alert','Examination update','Assignment reminder','New course materials','Platform update','Advertisement campaign','Student poll','Custom message'] as const

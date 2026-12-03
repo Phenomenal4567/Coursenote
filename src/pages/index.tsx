@@ -8,6 +8,7 @@ import PDFCard from '../components/PDFCard'
 import AdGateModal from '../components/AdGateModal'
 import ShareToast from '../components/ShareToast'
 import { supabase, Course } from '../lib/supabase'
+import { brand } from '../lib/brand'
 import HomepageAlert from '../components/HomepageAlert'
 
 import { prepareRewardBrowser, type DownloadAccess } from '../lib/download-access'
@@ -165,7 +166,8 @@ export default function Home({ initialCourses, totalDownloads, alertMessage }: P
   return (
     <>
       <Head>
-        <title>CourseNotes | Engineering PDF Hub</title>
+        <title>{`${brand.name} — ${brand.tagline}`}</title>
+        <meta name="description" content={brand.description} />
       </Head>
 
       <Navbar />
@@ -175,16 +177,16 @@ export default function Home({ initialCourses, totalDownloads, alertMessage }: P
         <section className="hero">
           <div className="hero-glow" />
           <div className="hero-tag">
-            <span>⚡</span> Engineering Department
+            <span>{brand.name}</span>
           </div>
 
           <h1>
-            Free Course Notes for<br />
-            <span className="highlight">Engineering Students</span>
+            Everything campus.<br />
+            <span className="highlight">One place.</span>
           </h1>
 
           <p className="hero-sub">
-            Download PDF notes for every level and semester. No account needed.
+            {brand.statement} Download course materials for every level and semester — no account needed.
           </p>
 
           <div className="hero-stats">

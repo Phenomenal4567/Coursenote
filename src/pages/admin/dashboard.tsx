@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import Head from 'next/head'
+import { brand } from '../../lib/brand'
 import Link from 'next/link'
 import { GetServerSideProps } from 'next'
 import { useRouter } from 'next/router'
@@ -326,7 +327,7 @@ export default function AdminDashboard({
   return (
     <>
       <Head>
-        <title>Admin Dashboard — CourseNotes</title>
+        <title>{'Admin dashboard · ' + brand.name}</title>
       </Head>
       <Navbar />
 
@@ -335,10 +336,10 @@ export default function AdminDashboard({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
           <div>
             <h1 style={{ fontFamily: 'Clash Display, sans-serif', fontSize: '1.6rem', fontWeight: 700 }}>
-              Admin Dashboard
+              {brand.name} — Admin Dashboard
             </h1>
             <p style={{ fontSize: '.85rem', color: 'var(--text2)', marginTop: '.2rem' }}>
-              Manage PDF course materials and publish real-time school agenda updates.
+              Manage course materials, campus agenda updates, and homepage alerts · {brand.attribution}
             </p>
           </div>
           <div style={{ display: 'flex', gap: '.6rem', alignItems: 'center' }}>

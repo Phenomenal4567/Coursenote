@@ -1,113 +1,53 @@
-import type { NextApiRequest, NextApiResponse } from 'next'
+import type {NextApiRequest,NextApiResponse} from 'next'
 import { verifyAdminToken } from '../../../lib/auth'
-import { supabaseAdmin, AgendaItem } from '../../../lib/supabase'
+import { database, expectValue, field, RequestError } from '../../../lib/campus-api'
+import { agendaAttachments, dateValue, groups } from '../../../lib/agenda-publication'
+import { supabaseAdmin } from '../../../lib/supabase'
+import { dispatchAfterSave, pushChannel } from '../../../lib/push-notifications'
 
-type ResponseData =
-  | { ok: true; item?: AgendaItem; message?: string }
-  | { error: string }
-
-export default async function handler(
-  req: NextApiRequest,
-  res: NextApiResponse<ResponseData>
-) {
-  // 1. Verify admin session server-side for every request
-  const token = req.cookies?.admin_token
-  if (!token || !verifyAdminToken(token)) {
-    return res.status(401).json({ error: 'Unauthorized. Admin session required.' })
-  }
-
-  const sb = supabaseAdmin()
-
-  // ─── POST: Create or Update an Agenda Item ──────────────────────────────────
-  if (req.method === 'POST') {
-    const { id, title, message, event_date } = req.body || {}
-
-    // Server-side validation
-    if (typeof title !== 'string' || !title.trim()) {
-      return res.status(400).json({ error: 'Title is required' })
+export default async function handler(req:NextApiRequest,res:NextApiResponse) {
+  res.setHeader('Cache-Control','no-store')
+  if(!verifyAdminToken(req.cookies.admin_token||'')) return res.status(401).json({error:'Admin sign-in required.'})
+  const sb=supabaseAdmin()
+  try {
+    const id=req.query.id || req.body?.id
+    expectValue(!id || typeof id==='string' && /^[0-9a-f-]{36}$/i.test(id),'Invalid agenda ID.')
+    if(req.method==='GET'){
+      const page=Math.min(10000,Math.max(0,parseInt(String(req.query.page),10)||0))
+      const items=database(await sb.from('agenda_items').select('*').order('created_at',{ascending:false}).range(page*25,page*25+25))||[]
+      return res.json({items:items.slice(0,25),more:items.length>25})
     }
-    if (title.trim().length > 200) {
-      return res.status(400).json({ error: 'Title cannot exceed 200 characters' })
+    if(req.headers.origin) expectValue(new URL(req.headers.origin).host===req.headers.host,'Invalid origin.',403)
+    if(req.method==='DELETE'){
+      expectValue(id,'Missing agenda ID.')
+      database(await sb.from('agenda_items').delete().eq('id',id))
+      return res.json({ok:true,message:'Update deleted.'})
     }
-
-    if (typeof message !== 'string' || !message.trim()) {
-      return res.status(400).json({ error: 'Message is required' })
+    if(req.method!=='POST'){res.setHeader('Allow','GET, POST, DELETE');return res.status(405).end()}
+    expectValue(req.headers['content-type']?.startsWith('application/json'),'Send JSON.',415)
+    const b=req.body||{}
+    const row:Record<string,unknown>={title:field(b.title,200,'title'),message:field(b.message,5000,'message'),event_date:dateValue(b.event_date)}
+    const current=id ? database(await sb.from('agenda_items').select('notification_revision,publish_at,expires_at').eq('id',id).single()) : null
+    if(b.publication_state!==undefined){
+      expectValue(['published','draft','archived'].includes(b.publication_state),'Choose a publication status.')
+      row.publication_state=b.publication_state
     }
-    if (message.trim().length > 5000) {
-      return res.status(400).json({ error: 'Message cannot exceed 5000 characters' })
+    if(b.priority!==undefined){
+      expectValue(['normal','important','urgent'].includes(b.priority),'Choose a priority.')
+      row.priority=b.priority
     }
-
-    let parsedEventDate: string | null = null
-    if (event_date && typeof event_date === 'string' && event_date.trim()) {
-      const d = new Date(event_date.trim())
-      if (isNaN(d.getTime())) {
-        return res.status(400).json({ error: 'Invalid event or deadline date and time' })
-      }
-      parsedEventDate = d.toISOString()
-    }
-
-    // Edit existing update
-    if (id && typeof id === 'string') {
-      const { data, error } = await sb
-        .from('agenda_items')
-        .update({
-          title: title.trim(),
-          message: message.trim(),
-          event_date: parsedEventDate,
-        })
-        .eq('id', id)
-        .select()
-        .single()
-
-      if (error) {
-        return res.status(500).json({ error: error.message })
-      }
-      return res.status(200).json({
-        ok: true,
-        item: data as AgendaItem,
-        message: 'Update corrected successfully',
-      })
-    }
-
-    // Publish new update
-    const { data, error } = await sb
-      .from('agenda_items')
-      .insert({
-        title: title.trim(),
-        message: message.trim(),
-        event_date: parsedEventDate,
-      })
-      .select()
-      .single()
-
-    if (error) {
-      return res.status(500).json({ error: error.message })
-    }
-
-    return res.status(201).json({
-      ok: true,
-      item: data as AgendaItem,
-      message: 'Update published successfully',
-    })
-  }
-
-  // ─── DELETE: Remove an Agenda Item ───────────────────────────────────────────
-  if (req.method === 'DELETE') {
-    const id = (req.query.id as string) || req.body?.id
-
-    if (!id || typeof id !== 'string') {
-      return res.status(400).json({ error: 'Missing agenda update id' })
-    }
-
-    const { error } = await sb.from('agenda_items').delete().eq('id', id)
-
-    if (error) {
-      return res.status(500).json({ error: error.message })
-    }
-
-    return res.status(200).json({ ok: true, message: 'Update deleted successfully' })
-  }
-
-  res.setHeader('Allow', ['POST', 'DELETE'])
-  return res.status(405).json({ error: 'Method Not Allowed' })
+    if(b.publish_at!==undefined)row.publish_at=dateValue(b.publish_at)||new Date().toISOString()
+    if(b.expires_at!==undefined)row.expires_at=dateValue(b.expires_at)
+    const expiry=row.expires_at===undefined?current?.expires_at:row.expires_at
+    expectValue(!expiry || Date.parse(String(expiry))>Date.parse(String(row.publish_at||current?.publish_at||new Date().toISOString())),'Expiry must follow publication.')
+    if(b.pinned!==undefined)row.pinned=b.pinned===true
+    if(b.audiences!==undefined)row.audiences=groups(b.audiences)
+    if(b.attachments!==undefined)row.attachments=agendaAttachments(b.attachments)
+    if(!id)row.push_channel=pushChannel()
+    if(id && b.notify===true)row.notification_revision=(current?.notification_revision||0)+1
+    const save=id ? sb.from('agenda_items').update(row).eq('id',id).eq('notification_revision',current!.notification_revision) : sb.from('agenda_items').insert(row)
+    const item=database(await save.select().single())
+    await dispatchAfterSave()
+    return res.status(id?200:201).json({ok:true,item,message:'Agenda saved.'})
+  }catch(e){return res.status(e instanceof RequestError?e.status:503).json({error:e instanceof RequestError?e.message:'Could not save or load the agenda.'})}
 }

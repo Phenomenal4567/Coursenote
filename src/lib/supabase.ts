@@ -31,6 +31,10 @@ export type AgendaItem = {
   title: string
   message: string
   event_date: string | null
+  attachments?: { name: string; path?: string; url?: string }[]
+  priority?: 'normal' | 'important' | 'urgent'
+  pinned?: boolean
+  publish_at?: string
   created_at: string
   updated_at: string
 }

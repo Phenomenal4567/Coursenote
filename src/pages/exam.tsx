@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import Head from 'next/head'
+import { brand } from '../lib/brand'
 import Link from 'next/link'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
@@ -36,7 +37,7 @@ export default function ExamPage() {
   return (
     <>
       <Head>
-        <title>Exam Practice — {bank.courseCode} | CourseNotes</title>
+        <title>{`Exam practice · ${bank.courseCode} · ${brand.name}`}</title>
         <meta name="description" content={`JAMB-style CBT practice for ${bank.courseCode} — ${bank.course}`} />
       </Head>
 

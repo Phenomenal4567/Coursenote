@@ -14,7 +14,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   try {
     const result = await getDownloadAccess(req, action)
-    if (!result) return res.status(400).json({ error: 'Allow cookies and reload CourseNotes to continue.' })
+    if (!result) return res.status(400).json({ error: 'Allow cookies and reload this page to continue.' })
     return res.json(result.access)
   } catch {
     return res.status(503).json({ error: 'Could not save your sharing progress. Please try again.' })

@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
+import { brand } from '../lib/brand'
+import { shareOrigin } from '../lib/site-url'
 
 export default function ShareToast() {
   const [visible, setVisible] = useState(false)
@@ -25,15 +27,15 @@ export default function ShareToast() {
 
   function shareWhatsapp() {
     const msg = encodeURIComponent(
-      '📚 Hey! Found this free engineering course notes platform — download PDFs for all levels! Check it out: ' +
-      window.location.origin
+      `Check out ${brand.name} — ${brand.tagline} Download course materials, check campus updates, and practice for exams for free: ` +
+      shareOrigin()
     )
     window.open('https://wa.me/?text=' + msg, '_blank')
   }
 
   async function copyLink() {
     try {
-      await navigator.clipboard.writeText(window.location.origin)
+      await navigator.clipboard.writeText(shareOrigin())
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
@@ -47,11 +49,11 @@ export default function ShareToast() {
     <div className="share-toast show">
       <div className="toast-header">
         <div className="toast-icon">🤝</div>
-        <button className="toast-close" onClick={() => setVisible(false)}>✕</button>
+        <button className="toast-close" onClick={() => setVisible(false)} aria-label="Close share prompt">✕</button>
       </div>
-      <div className="toast-title">Help Your Coursemates!</div>
+      <div className="toast-title">Share {brand.name}</div>
       <p className="toast-msg">
-        Know other engineering students looking for course notes? Share this platform — it&apos;s completely free!
+        Know coursemates looking for course materials and campus updates? Share {brand.name} — it&apos;s completely free!
       </p>
       <div className="toast-actions">
         <button className="btn-whatsapp" onClick={shareWhatsapp}>

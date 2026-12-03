@@ -13,7 +13,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   try {
     const result = await getDownloadAccess(req, 'claim')
-    if (!result) return res.status(400).json({ error: 'Allow cookies and reload CourseNotes to claim your reward.' })
+    if (!result) return res.status(400).json({ error: 'Allow cookies and reload this page to claim your reward.' })
     if (!result.access.expiresAt) {
       return res.status(409).json({ error: 'Copy the write-up, switch to WhatsApp and return before claiming.', step: result.access.step })
     }
