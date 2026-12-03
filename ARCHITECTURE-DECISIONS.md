@@ -27,13 +27,13 @@ This document records the core architectural decisions governing the transformat
 
 ## ADR-003: Account-Free Anonymous Student Identity, Persistence & Recovery
 
-- **Status:** Accepted
+- **Status:** Implemented (Phase 3 — Profiles & Pairing; Phase 7 — Request Recovery Token)
 - **Context:** Students must never be forced to register accounts or provide emails, phone numbers, matriculation numbers, or OAuth logins, nor may invasive browser fingerprinting be used. However, preferences must persist reliably, and private Help & Requests threads must remain confidential.
 - **Decision:**
   1. **Cryptographic Anonymous Device Cookie (`campus_device`):** Next.js middleware and API routes issue a random v4 UUID in an `httpOnly`, `SameSite=Lax`, `Secure` (on HTTPS) cookie (`maxAge: 365 days`). Server code hashes the raw UUID with `SHA-256` before storing or querying `device_id` in PostgreSQL (`campus_profiles`, `campus_bookmarks`, `campus_push_subscriptions`, `campus_requests`, `campus_votes`, `campus_ad_progress`). Even in the event of a database read leak, raw cookie tokens are never stored.
-  2. **Dual Browser Persistence & Auto-Heal:** Academic preferences (`university_id`, `college_id`, `department_id`, `programme_id`, `level`) are mirrored in `localStorage` (`melnest.academic-preferences.v1`). If a cookie expires or is rotated while `localStorage` survives, the client automatically re-syncs preferences; if `localStorage` is cleared while the `httpOnly` cookie survives, `/api/academics` restores them automatically.
-  3. **Multi-Device Preference Pairing & File Backup:** Students can export/import a tiny JSON preference file OR generate a short-lived 6-character alphanumeric pairing code (`campus_pairing_codes`, 15-minute TTL, rate-limited) to copy **academic preferences and bookmarks** onto a second device (e.g., laptop + phone) without transferring private messages.
-  4. **Private Help & Requests Recovery Token:** Each new Help & Requests ticket generates both a public reference number (`#1001` for conversation display) and a one-time displayed cryptographic **Recovery Code** (e.g., `MC-1001-8F3K9P`, stored only as a SHA-256 hash). If a student clears browser data or switches devices, entering their recovery code re-binds that ticket to their new `campus_device` session, preventing sequential ID enumeration while solving cookie loss cleanly.
+  2. **Triple-Layer Persistence & Auto-Heal (`campus_profiles` + HMAC `campus_pref` + `localStorage`):** Academic preferences are persisted in PostgreSQL (`campus_profiles`), signed with HMAC-SHA256 (`timingSafeEqual`) in an `httpOnly` `campus_pref` cookie for instant zero-flicker SSR & pre-migration resilience, and mirrored in `localStorage` (`melnest.academic-preferences.v1`) for automatic restoration if cookies are rotated.
+  3. **Multi-Device Preference Pairing & File Backup (`/api/campus/pair`):** Students can export/import a validated JSON preference file OR generate a short-lived 8-character unambiguous alphanumeric pairing code (`XXXX-XXXX`, 15-minute TTL, stored SHA-256 hashed in `campus_pairing_codes`, rate-limited) to copy academic preferences onto a second device without accounts.
+  4. **Private Help & Requests Recovery Token (Phase 7):** Each new Help & Requests ticket will generate both a public reference number and a one-time displayed cryptographic Recovery Code stored as a SHA-256 hash.
 
 ---
 
@@ -49,7 +49,7 @@ This document records the core architectural decisions governing the transformat
 
 ## ADR-005: Multi-University Isolation & Hierarchical Audience Targeting
 
-- **Status:** Accepted
+- **Status:** Implemented (Phase 3)
 - **Context:** LASUSTECH is the initial launch university, but MELNEST Campus must support adding future universities from the Admin Dashboard without schema rewrites, isolating institutional content while allowing platform-wide notices.
 - **Decision:**
   1. **Composite Foreign Keys on Academic Catalogue:** `campus_universities → campus_colleges → campus_departments → campus_programmes → campus_programme_levels` use composite foreign keys so invalid cross-institution or cross-department combinations are impossible at the database constraint level.

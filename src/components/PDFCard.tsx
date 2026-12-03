@@ -4,6 +4,7 @@ interface Props {
   course: Course
   isUnlocked: boolean
   onDownload: (id: string) => void
+  audienceBadge?: string | null
   style?: React.CSSProperties
 }
 
@@ -25,7 +26,7 @@ function formatBytes(bytes: number): string {
   return mb >= 1 ? `${mb.toFixed(1)} MB` : `${(bytes / 1024).toFixed(0)} KB`
 }
 
-export default function PDFCard({ course, isUnlocked, onDownload, style }: Props) {
+export default function PDFCard({ course, isUnlocked, onDownload, audienceBadge, style }: Props) {
   const newBadge = isNew(course.created_at)
   const semLabel = course.semester === '1st' ? '1st Sem' : '2nd Sem'
 
@@ -42,6 +43,11 @@ export default function PDFCard({ course, isUnlocked, onDownload, style }: Props
 
       <div className="card-code">{course.course_code}</div>
       <div className="card-title">{course.title}</div>
+      {audienceBadge && (
+        <div style={{ fontSize: '.74rem', color: 'var(--accent2)', fontWeight: 600, marginBottom: '.45rem' }}>
+          🎯 {audienceBadge}
+        </div>
+      )}
 
       <div className="card-meta">
         <span>📦 {course.file_size_label || formatBytes(course.file_size)}</span>

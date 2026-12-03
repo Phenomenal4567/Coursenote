@@ -1,0 +1,45 @@
+import { readProfile } from '../../../lib/academics'
+import {
+  createDevicePairingCode,
+  loadAcademicCatalogue,
+  loadStudentProfile,
+  redeemDevicePairingCode,
+  saveStudentProfile,
+} from '../../../lib/academics-server'
+import { campusRoute, expectValue } from '../../../lib/campus-api'
+import { campusDevice } from '../../../lib/campus-session'
+import { downloadIp } from '../../../lib/download-access'
+import { rateLimit } from '../../../lib/rateLimit'
+
+export default campusRoute(['POST'], async (req, res) => {
+  const action = req.body?.action
+  const device = campusDevice(req, res)
+  const ip = downloadIp(req)
+  const { catalogue } = await loadAcademicCatalogue()
+
+  if (action === 'create') {
+    expectValue(
+      rateLimit(`pair-create:${device}:${ip}`, 12, 60 * 60 * 1000).allowed,
+      'Too many transfer codes requested. Try again later.',
+      429
+    )
+    const { profile: stored } = await loadStudentProfile(req, res, catalogue)
+    const candidate = stored || readProfile(req.body?.profile)
+    expectValue(candidate, 'Save your academic preferences on this device before generating a transfer code.')
+    const created = await createDevicePairingCode(device, candidate)
+    return res.status(201).json(created)
+  }
+
+  if (action === 'redeem') {
+    expectValue(
+      rateLimit(`pair-redeem:${device}:${ip}`, 15, 15 * 60 * 1000).allowed,
+      'Too many transfer attempts. Please wait 15 minutes and try again.',
+      429
+    )
+    const redeemed = await redeemDevicePairingCode(req.body?.code, catalogue)
+    const saved = await saveStudentProfile(req, res, redeemed, catalogue)
+    return res.json({ profile: saved })
+  }
+
+  expectValue(false, 'Unknown transfer action.')
+})

@@ -49,7 +49,9 @@ export function matches(target: Audience, profile: Audience | null) {
   return Object.entries(target || {}).every(([key,val]) => profile?.[key as keyof Audience] === val)
 }
 export async function profileFor(device: string): Promise<Audience | null> {
-  return database(await supabaseAdmin().from('campus_profiles').select('university_id,college_id,department_id,programme_id,level').eq('id',device).maybeSingle())
+  const res = await supabaseAdmin().from('campus_profiles').select('university_id,college_id,department_id,programme_id,level').eq('id',device).maybeSingle()
+  if (res.error && ['PGRST205','42P01'].includes((res.error as {code?:string}).code || '')) return null
+  return database(res)
 }
 export async function settings() {
   return database(await supabaseAdmin().from('campus_settings').select('*').eq('id',1).single())

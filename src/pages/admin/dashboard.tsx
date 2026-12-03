@@ -5,7 +5,10 @@ import Link from 'next/link'
 import { GetServerSideProps } from 'next'
 import { useRouter } from 'next/router'
 import Navbar from '../../components/Navbar'
+import AudienceGroups from '../../components/AudienceGroups'
 import { supabaseAdmin, Course, AgendaItem } from '../../lib/supabase'
+import type { Audience } from '../../lib/campus-api'
+import { normalizeAudienceGroups } from '../../lib/targeting'
 import { verifyAdminToken } from '../../lib/auth'
 import {
   formatLagosDateTime,
@@ -58,6 +61,7 @@ export default function AdminDashboard({
     semester: '1st',
     description: '',
   })
+  const [courseAudiences, setCourseAudiences] = useState<Audience[]>([{ university_id: 'lasustech' }])
 
   // ─── AGENDA STATE ───────────────────────────────────────────────────────────
   const [agendaItems, setAgendaItems] = useState<AgendaItem[]>(initialAgendaItems)
@@ -147,6 +151,7 @@ export default function AdminDashboard({
           file_path,
           file_size,
           editingId,
+          audiences: courseAudiences,
         }),
       })
       if (!saveRes.ok) {
@@ -157,6 +162,7 @@ export default function AdminDashboard({
       setUploadProgress(100)
       showMsg(editingId ? 'Course updated successfully!' : 'Course uploaded successfully!')
       setForm({ title: '', course_code: '', level: '100', semester: '1st', description: '' })
+      setCourseAudiences([{ university_id: 'lasustech' }])
       setEditingId(null)
       if (fileRef.current) fileRef.current.value = ''
 
@@ -196,6 +202,7 @@ export default function AdminDashboard({
       semester: c.semester,
       description: c.description || '',
     })
+    setCourseAudiences(normalizeAudienceGroups(c.audiences, c.audience ?? { university_id: 'lasustech' }))
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -342,7 +349,14 @@ export default function AdminDashboard({
               Manage course materials, campus agenda updates, and homepage alerts · {brand.attribution}
             </p>
           </div>
-          <div style={{ display: 'flex', gap: '.6rem', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <Link
+              href="/admin/academics"
+              className="btn-secondary"
+              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
+            >
+              <span>🎓</span> Academic Structure
+            </Link>
             <Link
               href="/agenda"
               target="_blank"
@@ -552,6 +566,9 @@ export default function AdminDashboard({
                       onChange={e => setField('description', e.target.value)}
                       placeholder="Brief description of what's covered…"
                     />
+                  </div>
+                  <div className="form-group full">
+                    <AudienceGroups value={courseAudiences} onChange={setCourseAudiences} />
                   </div>
                   <div className="form-group full">
                     <label htmlFor="file">PDF File {editingId ? '(leave blank to keep existing)' : '*'}</label>

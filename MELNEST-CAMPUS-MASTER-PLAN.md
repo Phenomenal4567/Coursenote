@@ -5,7 +5,7 @@
 > **Product Statement:** Your campus life, in your pocket.  
 > **Brand Attribution:** A product of MELNEST  
 > **Launch Institution:** Lagos State University of Science and Technology (LASUSTECH) — architected for multi-university expansion  
-> **Current Phase:** Phase 2 Complete (Rebranding & Visual Identity) — awaiting review before Phase 3 execution
+> **Current Phase:** Phase 3 Complete (Academic Structure & Account-Free Onboarding) — awaiting review before Phase 4 execution
 
 ---
 
@@ -130,24 +130,20 @@ No existing production tables or rows will be dropped or truncated. Existing tab
 | Anonymous Discussions, Comments, Reports, Polls, Options & Votes | `campus_posts`, `campus_reports`, `campus_blocks`, `campus_polls`, `campus_votes` | **New tables** + `campus_vote` & `campus_poll_totals` RPCs; per-thread salted pseudonymous author badge (e.g., `Participant #1` / `Author`) with zero exposure of `device_id` |
 | Administrative Settings, Rate Limits & Audit Logs | `campus_settings`, `campus_usage`, `campus_audit`, `homepage_alert` (existing) | **New tables** (`upload_mb` configurable up to 50 MB for admin signed uploads and 5 MB for student request attachments; structured `campus_audit` with action, entity, summary, and timestamp) |
 
-### 4.2 Verified LASUSTECH Academic Structure (Phase 3 Seed Baseline)
+### 4.2 Official LASUSTECH Academic Structure (Verified Directly from `lasustech.edu.ng`)
 
-All five statutory colleges of **Lagos State University of Science and Technology (LASUSTECH)** will be seeded accurately, separating umbrella Departments from taught B.Sc. / B.Tech. / B.Eng. / B.Agric. Programmes and only prompting students for a separate Programme step when a Department offers multiple Programmes:
+Direct verification against LASUSTECH's official college and academic structure pages (`https://lasustech.edu.ng/academics.php` and `/colleges-and-directorates/...`) confirmed **5 statutory colleges, 45 departments, and 46 undergraduate degree programmes** (LASUSTECH's official portal now lists unbundled standalone departments in COBAS, while *Department of Insurance and Actuarial Science* in CASS houses 2 distinct degree programmes):
 
-1. **College of Engineering and Technology (COET)** — Levels `100`–`500`:
-   - Agricultural and Biosystems Engineering · Chemical Engineering · Civil and Construction Engineering · Computer Engineering · Computer Application Technology · Electrical and Electronics Engineering · Biotechnology and Food Technology (Food Science & Technology) · Mechanical Engineering · Mechatronics Engineering.
-2. **College of Basic Sciences (COBAS)** — Levels `100`–`400` (with admin-extensible `500` where applicable):
-   - *Department of Biological Sciences* → Botany, Zoology, Microbiology.
-   - *Department of Chemical Sciences* → Chemistry, Industrial Chemistry, Biochemistry.
-   - *Department of Mathematical Sciences* → Mathematics, Industrial Mathematics, Statistics.
-   - *Department of Physics with Electronics* → Physics with Electronics.
-   - *Department of Computer Science* (and NUC-approved Computing programmes) → Computer Science, Cyber Security, Software Engineering.
-3. **College of Applied Social Sciences (CASS)** — Levels `100`–`400`:
-   - Accounting · Banking and Finance · Business Administration · Economics (Economic Science) · Hospitality and Tourism Management · *Department of Insurance and Actuarial Science* (Insurance, Actuarial Science) · Marketing · *Mass Communication / Media Studies* (Mass Communication, Broadcasting, Journalism and Media Studies, Public Relations) · Office and Information Management (Office and Information Technology).
-4. **College of Environmental Design and Technology (COEDT)** — Levels `100`–`500` (`100`–`400` / `500` per programme):
-   - Architecture · Arts and Industrial Design · Building Technology · Estate Management and Valuation · Quantity Surveying · Urban and Regional Planning.
-5. **College of Agriculture (COA)** — Levels `100`–`500`:
-   - Agricultural Economics and Farm Management · Agricultural Extension and Rural Development · Animal Breeding and Genetics · Animal Production · Aquaculture and Fisheries Management · Crop Protection · Horticulture and Landscape Management.
+1. **College of Agriculture (COA)** — 6 Departments, 6 Programmes (`100`–`500` Level):
+   - Agricultural Economics and Farm Management · Agricultural Extension and Rural Development · Animal Production · Crop Protection (*B.Agric. Crop Science*) · Fisheries and Aquaculture (*B.Sc. Aquaculture and Fisheries Management*) · Horticulture and Landscape Management.
+2. **College of Applied Social Sciences (CASS)** — 12 Departments, 13 Programmes (`100`–`400` Level):
+   - Accounting · Banking and Finance · Broadcasting · Business Administration · Economics · Hospitality and Tourism Management · *Insurance and Actuarial Science* (*Actuarial Science*, *Insurance*) · Journalism (*Journalism and Media Studies*) · Marketing · Mass Communication · Office and Information Management (*Office and Information Technology*) · Public Relations.
+3. **College of Basic Sciences (COBAS)** — 13 Departments, 13 Programmes (`100`–`400` Level):
+   - Biochemistry · Botany · Chemistry · Computer Science · Cybersecurity (*Cyber Security*) · Industrial Chemistry · Industrial Mathematics · Mathematics · Microbiology · Physics with Electronics · Software Engineering · Statistics · Zoology.
+4. **College of Engineering and Technology (COET)** — 8 Departments, 8 Programmes (`100`–`500` Level):
+   - Agricultural and Biosystems Engineering · Chemical Engineering · Civil and Construction Engineering · Computer Engineering · Electrical and Electronics Engineering · Food Science and Technology · Mechanical Engineering · Mechatronics Engineering.
+5. **College of Environmental Design and Technology (COEDT)** — 6 Departments, 6 Programmes:
+   - Architecture (`100`–`400` B.Sc.) · Art and Industrial Design (*Fine and Applied Arts*, `100`–`400` B.Sc.) · Building Technology (`100`–`500`) · Estate Management and Valuation (`100`–`500`) · Quantity Surveying (`100`–`500`) · Urban and Regional Planning (`100`–`500`).
 
 ---
 
@@ -168,12 +164,14 @@ All five statutory colleges of **Lagos State University of Science and Technolog
   - [x] Light mode (`#F5F3FF` / `#FFFFFF` surfaces with restrained `#7C3AED` accents) and Dark mode (`#12101B` / `#1F1B2E` surfaces) render with zero pre-paint hydration flash.
   - [x] Zero occurrences of hardcoded `campus.melnest.com.ng` or public-facing `"CourseNotes"` strings; `npx tsc --noEmit`, `npm run build`, and local production smoke tests pass.
 
-### Phase 3 — Verified Academic Structure & Account-Free Onboarding
-- **Scope:** Reconcile and finalize `prisma/campus-academics.sql` with LASUSTECH's 5 colleges, accurate umbrella departments vs. programmes, `100`–`500` levels, semesters (`1st`, `2nd`), and course catalogue table. Build `/api/academics`, Admin Academic CRUD endpoints, and the 6-step account-free Student Onboarding wizard (Welcome → Preselected LASUSTECH → College → Department [→ Programme only when >1] → Level → Complete) plus multi-device preference transfer (6-digit/8-char short-lived pairing code + JSON backup) and Settings editor (`/preferences` & `/more`) supporting 1-click level promotion without resetting college/department.
+### Phase 3 — Verified Academic Structure & Account-Free Onboarding *(Completed — Current Stop Point)*
+- **Scope:** Reconcile and finalize `prisma/campus-academics.sql` with LASUSTECH's official 5 colleges, 45 departments, 46 programmes, `100`–`500` levels, semesters (`1st`, `2nd`), academic courses catalogue, pairing codes, and multi-group `courses` targeting. Build `/api/academics`, `/api/campus/pair`, Admin Academic CRUD (`/admin/academics` + `/api/admin/academics`), the 5-step account-free `OnboardingWizard` (Welcome → College → Department/Programme → Level → Complete, auto-assigning LASUSTECH), `/preferences` settings with 1-tap level update + cross-device pairing, and personalized materials targeting on `/` with temporary browse mode.
 - **Acceptance Criteria:**
-  - First-time visitor completes onboarding in < 30 seconds with zero personal data requested; LASUSTECH is automatically preselected while only 1 university is active.
-  - Returning student never re-enters preferences across sessions (`campus_device` cookie + `localStorage` auto-heal).
-  - Changing academic level preserves university/college/department/programme; deleting an academic unit referenced by materials/profiles is safely blocked with a clear message.
+  - [x] First-time visitor completes 5-step onboarding with zero personal data requested; LASUSTECH is automatically assigned while it is the sole active institution.
+  - [x] Returning student never re-enters preferences across refreshes, app restarts, or cookie rotations (`campus_profiles` + HMAC-signed `campus_pref` cookie + `localStorage` auto-heal).
+  - [x] Cross-device 8-character transfer codes (`ABCD-2345`) and `.json` backup export/import verified end-to-end.
+  - [x] Reusable multi-group targeting (`src/lib/targeting.ts`) supports all universities, specific university, college, department, programme, level, and multiple groups while keeping all 10 existing materials accessible.
+  - [x] Admin Academic CRUD (`/admin/academics`) enforces foreign-key and material-reference deletion guards.
 
 ### Phase 4 — Cross-Platform PWA & Personalized Student Experience
 - **Scope:** Register `/sw.js` globally with versioned shell caching, offline fallback (`/offline.html`), cached `/exam` & previously viewed static metadata, automatic SW update toast, Android `beforeinstallprompt` banner, and dedicated iOS/iPadOS `Share → Add to Home Screen` visual guide. Implement mobile-first bottom navigation (`Home`, `Materials`, `Agenda`, `Student Voice`, `More` — including `Help & Requests`, `Notifications`, `Bookmarks`, `Download History`, `Exam Practice`, `Academic Preferences`, `Install App`, `Appearance`, `About & Privacy`, `Support`) with iPhone safe-area insets and desktop top/sidebar layout. Build the personalized Home Dashboard (`src/pages/index.tsx`) and dedicated `/materials` library with temporary "Browse other departments/levels" filter, in-browser PDF/image preview, bookmarks, download history, and material request/report shortcuts. Upgrade `/api/download/serve` to signed-URL redirect/stream so 15–50 MB PDFs never hit Vercel's 4.5 MB body cap.

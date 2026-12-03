@@ -15,6 +15,7 @@ export default function Footer() {
           <Link href="/">Course Materials</Link>
           <Link href="/agenda">Campus Agenda</Link>
           <Link href="/exam">Exam Practice</Link>
+          <Link href="/preferences">Academic Preferences</Link>
         </div>
       </div>
     </footer>

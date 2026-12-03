@@ -22,6 +22,9 @@ export type Course = {
   file_size: number
   file_size_label: string
   download_count: number
+  audience?: Record<string, string> | null
+  audiences?: Record<string, string>[] | null
+  academic_course_id?: string | null
   created_at: string
   updated_at: string
 }

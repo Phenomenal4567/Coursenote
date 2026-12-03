@@ -1,9 +1,9 @@
 # MELNEST Campus — Agent & Engineer Handover Guide
 
-> **Last Updated:** Phase 2 Completion (Rebranding & Visual Identity)  
+> **Last Updated:** Phase 3 Completion (Academic Structure & Account-Free Student Onboarding)  
 > **Active Workspace:** `c:\Users\Phenomenal\Desktop\CourseNote`  
-> **Build Status:** `npx tsc --noEmit` (0 errors) · `npm run build` (0 errors) · Production HTTP smoke test passed  
-> **Next Approved Action:** Wait for Product Owner review of Phase 2 before starting **Phase 3 (Verified Academic Structure & Account-Free Onboarding)**
+> **Build & Test Status:** `npx tsc --noEmit` (0 errors) · `npm run build` (0 errors) · 9 targeting unit suites + 6 integration/security suites passed  
+> **Next Approved Action:** Wait for Product Owner review of Phase 3 before starting **Phase 4 (Cross-Platform PWA & Personalized Student Experience)**
 
 ---
 
@@ -77,11 +77,12 @@ When executing database updates in Phase 3+, apply migrations in this exact non-
 
 ---
 
-## 5. How to Resume at Phase 3 After Owner Approval
+## 5. How to Resume at Phase 4 After Owner Approval
 
 1. Read `MELNEST-CAMPUS-MASTER-PLAN.md`, `ARCHITECTURE-DECISIONS.md`, and `IMPLEMENTATION-TRACKER.md`.
-2. Start **Phase 3 (Academic Structure & Account-Free Onboarding)**:
-   - Reconcile and finalize `prisma/campus-academics.sql` with verified LASUSTECH 5-college structure (umbrella departments vs. programmes, missing programmes, `100`–`500` levels, `campus_semesters`, `campus_course_catalogue`, `campus_pairing_codes`).
-   - Build the 6-step account-free Student Onboarding flow (auto-preselecting LASUSTECH), `/preferences` settings page with 1-tap academic level promotion, and multi-device pairing/JSON transfer.
-   - Obtain explicit approval before applying any SQL migrations to the live production Supabase database.
-3. Update checkboxes in `IMPLEMENTATION-TRACKER.md` and run `npx tsc --noEmit` + `npm run build` after every milestone.
+2. Note on Database Migration (`prisma/campus-academics.sql`):
+   - `src/lib/academics-server.ts` serves the verified LASUSTECH seed catalogue (5 colleges, 45 departments, 46 programmes) and HMAC-signed `campus_pref` cookies automatically if `campus_universities` has not yet been created in Supabase, and switches automatically to PostgreSQL as soon as `prisma/campus-academics.sql` is applied in the Supabase SQL Editor.
+3. Start **Phase 4 (Cross-Platform PWA & Personalized Student Experience)**:
+   - Register `/sw.js` globally with versioned cache management, automatic update detection, Android install prompt, and dedicated iOS `Add to Home Screen` instructions.
+   - Build the full 5-tab mobile bottom navigation (`Home`, `Materials`, `Agenda`, `Student Voice`, `More`), personalized Student Dashboard (`/`), dedicated `/materials` discovery page (preview, bookmarks, download history, broken/missing resource shortcuts), `/more` hub, and signed-URL PDF download redirect in `/api/download/serve` to bypass Vercel's 4.5 MB serverless cap.
+4. Update checkboxes in `IMPLEMENTATION-TRACKER.md` and run `npx tsc --noEmit` + `npm run build` after every milestone.

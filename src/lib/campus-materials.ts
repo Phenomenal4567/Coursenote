@@ -2,7 +2,7 @@ import {supabaseAdmin} from './supabase'
 import {database,expectValue,matches,profileFor,settings,type Audience} from './campus-api'
 import {activeWindow} from './campus-content'
 
-export const courseColumns='id,title,course_code,level,semester,description,file_size,file_size_label,download_count,created_at,category,featured,protected,audience'
+export const courseColumns='id,title,course_code,level,semester,description,file_size,file_size_label,download_count,created_at,category,featured,protected,audience,audiences'
 export function publishedCourses(profile:Audience|null) {
   const university=profile?.university_id || 'lasustech'
   expectValue(/^[a-zA-Z0-9_-]+$/.test(university),'Invalid university.')

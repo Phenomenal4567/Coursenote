@@ -1,10 +1,10 @@
 # MELNEST Campus — Implementation Tracker
 
-> **Current Status:** Phase 2 Complete — Stopped for Product Owner Review  
-> **Production Database Modified?** No (`0` changes executed)  
+> **Current Status:** Phase 3 Complete — Stopped for Product Owner Review  
+> **Production Database Modified?** No (`0` destructive or unapproved live DDL changes executed; `prisma/campus-academics.sql` ready for Supabase SQL Editor with automatic seed fallback active)  
 > **Original Green Branding Preserved?** Yes (`public/branding/*` untouched)  
 > **Custom Domain Hardcoded?** No (retaining existing HTTPS deployment URL via environment config)  
-> **Latest Build & Verification:** `npx tsc --noEmit` (0 errors), `npm run build` (0 errors), production HTTP smoke test passed across all active routes
+> **Latest Build & Verification:** `npx tsc --noEmit` (0 errors), `npm run build` (0 errors), 9 targeting unit suites + 6 end-to-end integration & security suites passed
 
 ---
 
@@ -43,18 +43,20 @@
 
 ---
 
-## Phase 3 — Academic Structure & Account-Free Onboarding
+## Phase 3 — Academic Structure & Account-Free Onboarding *(COMPLETE)*
 
-- [~] **3.1** Reconcile & finalize `prisma/campus-academics.sql`:
-  - Verify all 5 LASUSTECH colleges (`COET`, `COBAS`, `CASS`, `COEDT`, `COA`).
-  - Properly model umbrella Departments vs. taught Programmes (e.g., *Biological Sciences* → Botany/Zoology/Microbiology; *Chemical Sciences* → Chemistry/Industrial Chemistry/Biochemistry; *Mathematical Sciences* → Mathematics/Industrial Mathematics/Statistics; *Insurance & Actuarial Science*; *Mass Communication / Media*).
-  - Include missing LASUSTECH programmes (*Animal Breeding and Genetics*, *Computer Application Technology*, *Biotechnology and Food Technology*) and accurate `100`–`500` levels for COA, COET, and 5-year COEDT programmes.
-  - Add `campus_semesters` (`1st`, `2nd`) and `campus_course_catalogue` tables with `ON DELETE RESTRICT` integrity guards.
-- [ ] **3.2** Build 6-step account-free Student Onboarding flow (`Welcome` → `University [auto-preselected LASUSTECH]` → `College` → `Department [→ Programme when >1]` → `Academic Level` → `Complete`):
-  - Zero email, phone, password, matric number, or OAuth prompts.
-- [~] **3.3** Harden anonymous preference persistence (`campus_device` `httpOnly` cookie + `localStorage` auto-sync + `/api/academics`):
-  - Add `/preferences` page and quick 1-tap **Academic Level Update** that keeps university/college/department intact.
-  - Implement short-lived 6-character **Device Pairing Code** (`campus_pairing_codes`) alongside JSON export/import for multi-device students, with clear privacy/storage boundary notes.
+- [x] **3.1** Reconcile & finalize `prisma/campus-academics.sql` directly from official `lasustech.edu.ng` sources:
+  - Verified all 5 LASUSTECH colleges (`COA`, `CASS`, `COBAS`, `COET`, `COEDT`), 45 official departments, and 46 undergraduate degree programmes (including multi-programme *Insurance and Actuarial Science* → *Actuarial Science* & *Insurance*).
+  - Configured accurate `100`–`500` levels for `COA`, `COET`, and 5-year `COEDT` programmes, and `100`–`400` for `CASS`, `COBAS`, `Architecture` (B.Sc.), and `Art and Industrial Design` (4-year B.Sc. Fine & Applied Arts).
+  - Added `campus_semesters`, `campus_academic_courses`, `campus_pairing_codes`, additive `courses.audience` & `courses.audiences` targeting columns, `campus_matches_audiences` SQL function, and `ON DELETE RESTRICT` integrity guards.
+- [x] **3.2** Built 5-step mobile-friendly `OnboardingWizard` (`src/components/OnboardingWizard.tsx`):
+  - Exact sequence: `1. Welcome` → `2. Select college` → `3. Select department or programme` → `4. Select academic level` → `5. Complete setup and enter the dashboard`.
+  - Automatically assigns LASUSTECH while it is the sole supported institution; requires zero personal data.
+- [x] **3.3** Implemented secure anonymous profiles, Settings (`/preferences`), cross-device pairing, Personalized Content Targeting, and Admin Academic Management:
+  - Triple-layer non-fingerprinting persistence (`campus_profiles` SHA-256 `device_id` + HMAC-signed `httpOnly` `campus_pref` cookie + `localStorage` auto-heal).
+  - `/preferences` Settings page with 1-tap academic level update (preserving department & existing user data), 8-character 15-minute transfer codes (`/api/campus/pair`), and `.json` backup export/import.
+  - Reusable content targeting engine (`src/lib/targeting.ts`) integrated into student homepage (`My Academic Group` + non-destructive `Browse Other Departments & Levels`) and admin course uploads/edits (`AudienceGroups.tsx` + `/api/admin/save-course.ts`).
+  - Admin Academic Structure Manager (`/admin/academics` + `/api/admin/academics`) supporting Universities, Colleges, Departments, Programmes & Levels, Semesters, and Academic Courses with accidental-deletion guards.
 
 ---
 
