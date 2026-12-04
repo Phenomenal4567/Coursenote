@@ -12,6 +12,7 @@ import MaterialPreviewModal from '../components/MaterialPreviewModal'
 import OnboardingWizard, { persistLocalProfile, readLocalProfile } from '../components/OnboardingWizard'
 import AcademicSummaryHeader from '../components/dashboard/AcademicSummaryHeader'
 import AnnouncementsSection from '../components/dashboard/AnnouncementsSection'
+import PushOptInBanner from '../components/PushOptInBanner'
 import DashboardSlot from '../components/dashboard/DashboardSlot'
 
 import { supabaseAdmin, type AgendaItem, type Course } from '../lib/supabase'
@@ -294,6 +295,9 @@ export default function Home({
                 <span>{unreadHelp > 0 ? `${unreadHelp} new reply` : 'Ask admin'}</span>
               </Link>
             </nav>
+
+            {/* Non-intrusive Push Notification Opt-In Banner (shown when VAPID is configured & not yet subscribed) */}
+            <PushOptInBanner />
 
             {/* Unread Administrator Response Alert */}
             {unreadHelp > 0 && (

@@ -74,8 +74,8 @@ export default function PushPreferences() {
       }
       setPublicKey(config.publicKey)
 
-      const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' })
-      await navigator.serviceWorker.ready
+      await navigator.serviceWorker.register('/sw.js', { scope: '/' })
+      const registration = await navigator.serviceWorker.ready
       const subscription = await registration.pushManager.getSubscription()
       if (!active) return
 
