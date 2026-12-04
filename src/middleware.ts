@@ -13,4 +13,4 @@ export function middleware(req: NextRequest) {
   }
   return response
 }
-export const config = { matcher: ['/', '/materials', '/agenda', '/exam', '/help', '/voice', '/more', '/notifications', '/preferences'] }
+export const config = { matcher: ['/', '/materials', '/agenda', '/exam', '/help', '/voice', '/more', '/notifications', '/preferences', '/install', '/about'] }

@@ -12,10 +12,11 @@ export default function Footer() {
           <p className="campus-footer-attribution">{brand.attribution}</p>
         </div>
         <div className="footer-links">
-          <Link href="/">Course Materials</Link>
-          <Link href="/agenda">Campus Agenda</Link>
+          <Link href="/">Home</Link>
+          <Link href="/materials">Materials</Link>
+          <Link href="/agenda">Agenda</Link>
           <Link href="/exam">Exam Practice</Link>
-          <Link href="/preferences">Academic Preferences</Link>
+          <Link href="/more">More</Link>
         </div>
       </div>
     </footer>

@@ -4,11 +4,15 @@
   "short_name": "Campus",
   "description": "Everything campus. One place. Your campus life, in your pocket.",
   "lang": "en",
+  "dir": "ltr",
   "display": "standalone",
-  "start_url": "/",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "start_url": "/?source=pwa",
   "scope": "/",
   "background_color": "#F5F3FF",
   "theme_color": "#7C3AED",
+  "categories": ["education", "productivity"],
   "icons": [
     { "src": "/branding/campus/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/branding/campus/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
@@ -16,8 +20,33 @@
     { "src": "/branding/campus/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Course Materials", "short_name": "Materials", "url": "/" },
-    { "name": "Campus Agenda", "short_name": "Agenda", "url": "/agenda" },
-    { "name": "Exam Practice", "short_name": "Exam", "url": "/exam" }
+    {
+      "name": "Course Materials",
+      "short_name": "Materials",
+      "description": "Browse and download course PDFs",
+      "url": "/materials",
+      "icons": [{ "src": "/branding/campus/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Campus Agenda",
+      "short_name": "Agenda",
+      "description": "View upcoming deadlines and announcements",
+      "url": "/agenda",
+      "icons": [{ "src": "/branding/campus/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Exam Practice",
+      "short_name": "Exam",
+      "description": "Practice CBT past questions",
+      "url": "/exam",
+      "icons": [{ "src": "/branding/campus/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "More & Settings",
+      "short_name": "More",
+      "description": "Academic preferences, bookmarks, and install guide",
+      "url": "/more",
+      "icons": [{ "src": "/branding/campus/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
   ]
 }

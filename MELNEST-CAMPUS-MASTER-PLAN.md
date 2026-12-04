@@ -5,7 +5,7 @@
 > **Product Statement:** Your campus life, in your pocket.  
 > **Brand Attribution:** A product of MELNEST  
 > **Launch Institution:** Lagos State University of Science and Technology (LASUSTECH) — architected for multi-university expansion  
-> **Current Phase:** Phase 3 Complete (Academic Structure & Account-Free Onboarding) — awaiting review before Phase 4 execution
+> **Current Phase:** Phase 4 Complete (Cross-Platform PWA & Personalized Student Dashboard) — awaiting review before Phase 5 execution
 
 ---
 
@@ -173,12 +173,13 @@ Direct verification against LASUSTECH's official college and academic structure 
   - [x] Reusable multi-group targeting (`src/lib/targeting.ts`) supports all universities, specific university, college, department, programme, level, and multiple groups while keeping all 10 existing materials accessible.
   - [x] Admin Academic CRUD (`/admin/academics`) enforces foreign-key and material-reference deletion guards.
 
-### Phase 4 — Cross-Platform PWA & Personalized Student Experience
-- **Scope:** Register `/sw.js` globally with versioned shell caching, offline fallback (`/offline.html`), cached `/exam` & previously viewed static metadata, automatic SW update toast, Android `beforeinstallprompt` banner, and dedicated iOS/iPadOS `Share → Add to Home Screen` visual guide. Implement mobile-first bottom navigation (`Home`, `Materials`, `Agenda`, `Student Voice`, `More` — including `Help & Requests`, `Notifications`, `Bookmarks`, `Download History`, `Exam Practice`, `Academic Preferences`, `Install App`, `Appearance`, `About & Privacy`, `Support`) with iPhone safe-area insets and desktop top/sidebar layout. Build the personalized Home Dashboard (`src/pages/index.tsx`) and dedicated `/materials` library with temporary "Browse other departments/levels" filter, in-browser PDF/image preview, bookmarks, download history, and material request/report shortcuts. Upgrade `/api/download/serve` to signed-URL redirect/stream so 15–50 MB PDFs never hit Vercel's 4.5 MB body cap.
+### Phase 4 — Cross-Platform PWA & Personalized Student Experience *(Completed — Current Stop Point)*
+- **Scope:** Register `/sw.js` (`melnest-campus-shell-v2`) globally via `PwaManager` with versioned cache cleanup, offline fallback (`/offline.html`), eligible offline caching (`/exam`, `/about`, `/install`, `/more`, `/preferences`), automatic update detection toast, Android/desktop `beforeinstallprompt` install flow, and dedicated iOS/iPadOS `Share → Add to Home Screen` guide (`/install`). Implement mobile-first bottom navigation (`Home`, `Materials`, `Agenda`, `More` with `CAMPUS_FEATURES` gating future tabs), `/more` settings hub, `/about` privacy page, personalized Student Dashboard (`/`), dedicated `/materials` library (search, semester/course/college/department/level filters, pagination, ad-gated PDF previews, bookmarks, download history), and signed-URL `302` download/preview redirect in `/api/download/serve` to bypass Vercel's 4.5 MB serverless cap.
 - **Acceptance Criteria:**
-  - Lighthouse / browser PWA checks pass installability (`manifest.webmanifest`, service worker, icons, standalone display, safe-area insets); app remains 100% functional in standard browsers without installing.
-  - Every navigation link (`Home`, `Materials`, `Agenda`, `Student Voice`, `More`, `/exam`, `/help`, `/notifications`, `/preferences`) resolves cleanly with zero 404s.
-  - Dashboard surfaces personalized materials, upcoming agendas, pinned announcements, active polls, unread notification badge, and recent admin replies, while still showing university-wide items.
+  - [x] Valid `manifest.webmanifest`, active SW registration at `/`, standalone config, purple icons + Apple Touch + maskable Android icons, `viewport-fit=cover`, and Phase 6 Web Push hooks verified.
+  - [x] Offline cached page (`/about`) and branded `/offline.html` fallback verified in headless Chromium; `/api/*`, `/admin/*`, and ad-gated downloads strictly excluded from SW cache.
+  - [x] Personalized Dashboard (`/`) surfaces academic group, pinned notice, upcoming agendas, recently uploaded materials, and extension slots (`DashboardSlot`) with zero dead buttons.
+  - [x] `/materials` supports search, semester/course/department/level filters, pagination, ad-gated previews, bookmarks, and download history while preserving existing ad restrictions.
 
 ### Phase 5 — Advanced Advertisement Management System
 - **Scope:** Finalize `campus_campaigns`, `campus_ad_progress`, `campus_ad_events`, and `campus_ad_summary` SQL + signed flyer upload/serving (`/api/campus/campaign-image`). Build configurable task types (`view`, `visit`, `download`, `copy`, `share`, custom confirmation) with task reordering, native Web Share API + fallbacks, campaign scheduling/pausing, academic audience targeting, customizable access grant durations (minutes, hours, days, weeks, custom), global enable/disable toggle, configurable grant retention on re-enable, live countdown display for students, admin campaign preview, and honest analytics (impressions, clicks, recorded task completions, active/expired grants). Wire `/api/download/request` cleanly to enforce server-side campaign grants on protected materials while allowing immediate downloads when `ads=false` or `course.protected=false`.

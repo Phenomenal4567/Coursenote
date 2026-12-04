@@ -8,10 +8,13 @@ import Footer from '../components/Footer'
 import PDFCard from '../components/PDFCard'
 import AdGateModal from '../components/AdGateModal'
 import ShareToast from '../components/ShareToast'
-import HomepageAlert from '../components/HomepageAlert'
+import MaterialPreviewModal from '../components/MaterialPreviewModal'
 import OnboardingWizard, { persistLocalProfile, readLocalProfile } from '../components/OnboardingWizard'
+import AcademicSummaryHeader from '../components/dashboard/AcademicSummaryHeader'
+import AnnouncementsSection from '../components/dashboard/AnnouncementsSection'
+import DashboardSlot from '../components/dashboard/DashboardSlot'
 
-import { supabaseAdmin, Course } from '../lib/supabase'
+import { supabaseAdmin, type AgendaItem, type Course } from '../lib/supabase'
 import { brand } from '../lib/brand'
 import { prepareRewardBrowser, type DownloadAccess } from '../lib/download-access'
 import {
@@ -21,20 +24,29 @@ import {
   type AcademicProfile,
 } from '../lib/academics'
 import { loadAcademicCatalogue, loadStudentProfile } from '../lib/academics-server'
+import { agendaForDevice } from '../lib/agenda-publication'
 import { describeAudienceGroups, matchesCourseMaterial, normalizeAudienceGroups } from '../lib/targeting'
 import { campusFetch } from '../lib/campus-client'
+import {
+  fetchServerBookmarks,
+  getLocalBookmarks,
+  recordLocalDownload,
+  setLocalBookmarks,
+  syncBookmark,
+  toggleLocalBookmark,
+} from '../lib/student-materials'
 
 interface Props {
   alertMessage: string | null
   initialCourses: Course[]
-  totalDownloads: number
+  initialAgenda: AgendaItem[]
   catalogue: AcademicCatalogue
   initialProfile: AcademicProfile | null
 }
 
 export default function Home({
   initialCourses,
-  totalDownloads,
+  initialAgenda,
   alertMessage,
   catalogue,
   initialProfile,
@@ -42,17 +54,10 @@ export default function Home({
   const [courses] = useState<Course[]>(initialCourses)
   const [profile, setProfile] = useState<AcademicProfile | null>(initialProfile)
   const [skippedOnboarding, setSkippedOnboarding] = useState(false)
+  const [materialScope, setMaterialScope] = useState<'group' | 'all'>(initialProfile ? 'group' : 'all')
 
-  // Personalized vs. Browse Other Academic Groups mode
-  const [browseAll, setBrowseAll] = useState(!initialProfile)
-  const [browseCollege, setBrowseCollege] = useState('')
-  const [browseDept, setBrowseDept] = useState('')
-
-  const [search, setSearch] = useState('')
-  const [levelFilter, setLevel] = useState('')
-  const [semFilter, setSem] = useState('')
-  const [sortBy, setSort] = useState('')
-
+  const [bookmarks, setBookmarks] = useState<string[]>([])
+  const [previewCourse, setPreviewCourse] = useState<Course | null>(null)
   const [access, setAccess] = useState<DownloadAccess | null>(null)
   const statusVersion = useRef(0)
   const isUnlocked = Boolean(access?.expiresAt)
@@ -61,8 +66,16 @@ export default function Home({
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null)
   const toastTimer = useRef<NodeJS.Timeout | null>(null)
 
-  // Sync or auto-restore preferences from localStorage if server cookie was cleared/rotated
+  // Hydrate bookmarks + auto-restore local academic preferences if cookie rotated
   useEffect(() => {
+    setBookmarks(getLocalBookmarks())
+    fetchServerBookmarks().then(serverSaved => {
+      if (serverSaved && serverSaved.length > 0) {
+        const merged = setLocalBookmarks([...serverSaved, ...getLocalBookmarks()])
+        setBookmarks(merged)
+      }
+    })
+
     if (initialProfile) {
       persistLocalProfile(initialProfile)
       return
@@ -74,12 +87,12 @@ export default function Home({
         .then(res => {
           if (!active) return
           setProfile(res.profile)
-          setBrowseAll(false)
+          setMaterialScope('group')
         })
         .catch(() => {
           if (!active) return
           setProfile(stored)
-          setBrowseAll(false)
+          setMaterialScope('group')
         })
     }
     return () => {
@@ -121,65 +134,27 @@ export default function Home({
   function showToast(msg: string, type: 'success' | 'error' = 'success') {
     setToast({ msg, type })
     if (toastTimer.current) clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => {
-      setToast(null)
-    }, 3500)
+    toastTimer.current = setTimeout(() => setToast(null), 3500)
   }
 
   const profileSummary = useMemo(() => describeProfile(catalogue, profile), [catalogue, profile])
 
-  // Count how many materials match the student's exact academic group (for tab badges)
-  const myGroupTotal = useMemo(() => {
-    if (!profile) return 0
-    return courses.filter(c => matchesCourseMaterial(c, profile)).length
+  const myGroupMaterials = useMemo(() => {
+    if (!profile) return []
+    return courses.filter(c => matchesCourseMaterial(c, profile))
   }, [courses, profile])
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    const effectiveBrowseAll = browseAll || !profile
+  const recentMaterials = useMemo(() => {
+    const base = profile && materialScope === 'group' ? myGroupMaterials : courses
+    return base.slice(0, 6)
+  }, [courses, myGroupMaterials, profile, materialScope])
 
-    const list = courses.filter(c => {
-      const targetedMatch = matchesCourseMaterial(c, profile, {
-        browseAll: effectiveBrowseAll,
-        browseFilter: effectiveBrowseAll
-          ? {
-              university_id: profile?.university_id || 'lasustech',
-              college_id: browseCollege || undefined,
-              department_id: browseDept || undefined,
-              level: levelFilter || undefined,
-            }
-          : {
-              level: levelFilter || profile?.level,
-            },
-      })
-      if (!targetedMatch) return false
-
-      const matchQ =
-        !q ||
-        c.title?.toLowerCase().includes(q) ||
-        c.course_code?.toLowerCase().includes(q)
-
-      const matchS = !semFilter || c.semester === semFilter
-      return matchQ && matchS
-    })
-
-    switch (sortBy) {
-      case 'downloads':
-        list.sort((a, b) => (b.download_count ?? 0) - (a.download_count ?? 0))
-        break
-      case 'newest':
-        list.sort(
-          (a, b) =>
-            new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime()
-        )
-        break
-      case 'level':
-        list.sort((a, b) => Number(a.level || 0) - Number(b.level || 0))
-        break
-    }
-
-    return list
-  }, [courses, profile, browseAll, browseCollege, browseDept, search, levelFilter, semFilter, sortBy])
+  function handleToggleBookmark(courseId: string) {
+    const { ids, saved } = toggleLocalBookmark(courseId)
+    setBookmarks(ids)
+    void syncBookmark(courseId, saved)
+    showToast(saved ? 'Saved to bookmarks.' : 'Removed from bookmarks.')
+  }
 
   async function handleDownload(id: string) {
     try {
@@ -202,16 +177,17 @@ export default function Home({
         return
       }
       if (!res.ok) throw new Error(data.error || 'Download failed')
-      const pdf = await fetch(data.url)
-      if (!pdf.ok) throw new Error('Could not download the PDF. Please try again.')
-      const url = URL.createObjectURL(await pdf.blob())
+
+      const courseObj = courses.find(c => c.id === fileId)
+      if (courseObj) recordLocalDownload(courseObj)
+
       const link = document.createElement('a')
-      link.href = url
+      link.href = data.url
       link.download = data.filename
       document.body.appendChild(link)
       link.click()
       link.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+
       showToast(`Download started for ${data.filename}`)
       void refreshAccess().catch(() => {})
     } catch (error) {
@@ -229,21 +205,11 @@ export default function Home({
   function handleOnboardingComplete(savedProfile: AcademicProfile) {
     setProfile(savedProfile)
     setSkippedOnboarding(false)
-    setBrowseAll(false)
-    setLevel('')
+    setMaterialScope('group')
     showToast('Academic preferences saved! Welcome to MELNEST Campus.')
   }
 
   const showOnboarding = !profile && !skippedOnboarding
-  const activeUniversityId = profile?.university_id || 'lasustech'
-  const browseColleges = useMemo(
-    () => catalogue.colleges.filter(c => c.university_id === activeUniversityId),
-    [catalogue.colleges, activeUniversityId]
-  )
-  const browseDepartments = useMemo(
-    () => catalogue.departments.filter(d => !browseCollege || d.college_id === browseCollege),
-    [catalogue.departments, browseCollege]
-  )
 
   return (
     <>
@@ -254,83 +220,54 @@ export default function Home({
 
       <Navbar />
 
-      <main>
+      <main className={showOnboarding ? '' : 'dash-main'}>
         {showOnboarding ? (
           <OnboardingWizard
             catalogue={catalogue}
             onComplete={handleOnboardingComplete}
             onSkip={() => {
               setSkippedOnboarding(true)
-              setBrowseAll(true)
+              setMaterialScope('all')
             }}
           />
         ) : (
-          <>
-            {/* HERO / PERSONALIZED PROFILE HEADER */}
-            <section className="hero">
-              <div className="hero-glow" />
-              <div className="hero-tag">
-                <span>
-                  {profile
-                    ? `${profileSummary.universityShort || 'LASUSTECH'} · ${profileSummary.collegeCode || profileSummary.college} · ${profileSummary.level}L`
-                    : brand.name}
-                </span>
-              </div>
+          <div className="dash-container">
+            <AcademicSummaryHeader
+              hasProfile={Boolean(profile)}
+              universityShort={profileSummary.universityShort}
+              college={profileSummary.college}
+              collegeCode={profileSummary.collegeCode}
+              department={profileSummary.department}
+              programme={profileSummary.programme}
+              level={profileSummary.level}
+              onOpenOnboarding={() => setSkippedOnboarding(false)}
+            />
 
-              <h1>
-                Everything campus.<br />
-                <span className="highlight">One place.</span>
-              </h1>
+            {/* Quick Access Strip */}
+            <nav className="dash-quick-grid" aria-label="Quick access">
+              <Link href="/materials" className="dash-quick-item">
+                <strong>Materials</strong>
+                <span>{courses.length} files</span>
+              </Link>
+              <Link href="/agenda" className="dash-quick-item">
+                <strong>Agenda</strong>
+                <span>{initialAgenda.length} updates</span>
+              </Link>
+              <Link href="/exam" className="dash-quick-item">
+                <strong>Exam CBT</strong>
+                <span>Practice</span>
+              </Link>
+              <Link href="/materials?tab=bookmarks" className="dash-quick-item">
+                <strong>Bookmarks</strong>
+                <span>{bookmarks.length} saved</span>
+              </Link>
+            </nav>
 
-              {profile ? (
-                <div className="student-profile-bar" aria-label="Active academic preferences">
-                  <div className="student-profile-details">
-                    <strong>{profileSummary.department}</strong>
-                    {profileSummary.programme && profileSummary.programme !== profileSummary.department && (
-                      <span> · {profileSummary.programme}</span>
-                    )}
-                    <span> · {profileSummary.level} Level</span>
-                  </div>
-                  <Link href="/preferences" className="student-profile-edit">
-                    Change preferences
-                  </Link>
-                </div>
-              ) : (
-                <div className="student-profile-bar">
-                  <span>Browsing all campus materials without a saved group.</span>
-                  <button
-                    type="button"
-                    className="student-profile-edit"
-                    onClick={() => setSkippedOnboarding(false)}
-                  >
-                    Set up my department →
-                  </button>
-                </div>
-              )}
-
-              <div className="hero-stats">
-                <div className="stat">
-                  <div className="stat-num">{courses.length}</div>
-                  <div className="stat-label">Course Materials</div>
-                </div>
-
-                <div className="stat">
-                  <div className="stat-num">{totalDownloads.toLocaleString()}</div>
-                  <div className="stat-label">Downloads</div>
-                </div>
-
-                <div className="stat">
-                  <div className="stat-num">Free</div>
-                  <div className="stat-label">No Account</div>
-                </div>
-              </div>
-            </section>
-
-            {/* UNLOCK BANNER */}
+            {/* Ad-Free Unlock Banner */}
             {access?.expiresAt && (
-              <div className="unlock-banner show">
+              <div className="unlock-banner show" style={{ margin: '0 0 1.25rem' }}>
                 <span>
-                  Ad-free downloads are active. The share prompt returns on{' '}
+                  Ad-free downloads active until{' '}
                   <time dateTime={access.expiresAt}>
                     {new Date(access.expiresAt).toLocaleString(undefined, {
                       dateStyle: 'medium',
@@ -342,169 +279,102 @@ export default function Home({
               </div>
             )}
 
-            {/* PERSONALIZED VS BROWSE OTHER GROUPS SWITCHER */}
-            {profile && (
-              <div className="scope-switcher-wrap">
-                <div className="scope-switcher" role="tablist" aria-label="Material view scope">
+            {/* Pinned Notice & Upcoming Agendas / Announcements */}
+            <AnnouncementsSection pinnedAlert={alertMessage} agendaItems={initialAgenda} />
+
+            {/* Recently Uploaded Course Materials */}
+            <section className="dash-section" aria-labelledby="dash-recent-materials">
+              <div className="dash-section-head">
+                <h2 id="dash-recent-materials">Recently Uploaded Materials</h2>
+                <Link href="/materials" className="dash-see-all">
+                  All materials →
+                </Link>
+              </div>
+
+              {profile && (
+                <div className="dash-scope-row" role="tablist" aria-label="Dashboard material scope">
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={!browseAll}
-                    className={`scope-tab${!browseAll ? ' active' : ''}`}
-                    onClick={() => {
-                      setBrowseAll(false)
-                      setLevel('')
-                    }}
+                    aria-selected={materialScope === 'group'}
+                    className={`dash-scope-chip${materialScope === 'group' ? ' active' : ''}`}
+                    onClick={() => setMaterialScope('group')}
                   >
-                    My Academic Group ({myGroupTotal})
+                    My Group ({myGroupMaterials.length})
                   </button>
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={browseAll}
-                    className={`scope-tab${browseAll ? ' active' : ''}`}
-                    onClick={() => setBrowseAll(true)}
+                    aria-selected={materialScope === 'all'}
+                    className={`dash-scope-chip${materialScope === 'all' ? ' active' : ''}`}
+                    onClick={() => setMaterialScope('all')}
                   >
-                    Browse Other Departments &amp; Levels ({courses.length})
+                    All {profileSummary.universityShort || 'Campus'} ({courses.length})
                   </button>
                 </div>
-                {browseAll && (
-                  <p className="scope-browse-hint">
-                    Temporary browse mode — your saved <strong>{profileSummary.department} ({profileSummary.level}L)</strong> profile stays unchanged.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* CONTROLS */}
-            <div className="controls">
-              <div className="search-wrap">
-                <input
-                  className="search-input"
-                  placeholder="Search course code or title…"
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                />
-              </div>
-
-              {(browseAll || !profile) && (
-                <>
-                  <select
-                    value={browseCollege}
-                    aria-label="Filter by college"
-                    onChange={e => {
-                      setBrowseCollege(e.target.value)
-                      setBrowseDept('')
-                    }}
-                  >
-                    <option value="">All Colleges</option>
-                    {browseColleges.map(c => (
-                      <option key={c.id} value={c.id}>
-                        {c.code ? `${c.code} — ${c.name}` : c.name}
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={browseDept}
-                    aria-label="Filter by department"
-                    onChange={e => setBrowseDept(e.target.value)}
-                  >
-                    <option value="">All Departments</option>
-                    {browseDepartments.map(d => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={levelFilter}
-                    aria-label="Filter by academic level"
-                    onChange={e => setLevel(e.target.value)}
-                  >
-                    <option value="">All Levels</option>
-                    {['100', '200', '300', '400', '500'].map(l => (
-                      <option key={l} value={l}>
-                        {l} Level
-                      </option>
-                    ))}
-                  </select>
-                </>
               )}
 
-              <select
-                value={semFilter}
-                aria-label="Filter by semester"
-                onChange={e => setSem(e.target.value)}
-              >
-                <option value="">All Semesters</option>
-                <option value="1st">1st Semester</option>
-                <option value="2nd">2nd Semester</option>
-              </select>
-
-              <select value={sortBy} aria-label="Sort materials" onChange={e => setSort(e.target.value)}>
-                <option value="">Default Sort</option>
-                <option value="newest">Newest</option>
-                <option value="downloads">Most Downloaded</option>
-                <option value="level">Level</option>
-              </select>
-            </div>
-
-            {/* GRID */}
-            <div className="grid-wrap">
-              <p className="section-label">
-                Showing {filtered.length} material{filtered.length !== 1 ? 's' : ''}
-                {profile && !browseAll ? ` for ${profileSummary.department} · ${profileSummary.level}L` : ''}
-              </p>
-
-              <div className="pdf-grid">
-                {filtered.length === 0 ? (
-                  <div className="empty">
-                    <p style={{ marginBottom: '.75rem' }}>
-                      {profile && !browseAll
-                        ? `No ${profileSummary.level} Level materials uploaded for ${profileSummary.department} yet.`
-                        : '🔍 No matching course materials found.'}
-                    </p>
-                    {profile && !browseAll && courses.length > 0 && (
-                      <button
-                        type="button"
-                        className="onboarding-btn-secondary"
-                        onClick={() => setBrowseAll(true)}
-                      >
-                        Browse all {courses.length} campus materials →
-                      </button>
-                    )}
+              {recentMaterials.length === 0 ? (
+                <div className="dash-empty-box">
+                  <p>
+                    No {profileSummary.level} Level materials uploaded for {profileSummary.department} yet.
+                  </p>
+                  <div className="campus-actions" style={{ justifyContent: 'center', marginTop: '.6rem' }}>
+                    <button
+                      type="button"
+                      className="onboarding-btn-secondary"
+                      onClick={() => setMaterialScope('all')}
+                    >
+                      Show all {courses.length} campus materials
+                    </button>
+                    <Link href="/materials?tab=all" className="dash-see-all">
+                      Browse other departments →
+                    </Link>
                   </div>
-                ) : (
-                  filtered.map((c, i) => {
-                    const groups = normalizeAudienceGroups(c.audiences, c.audience)
-                    const hasSpecificTarget = groups.some(
-                      g => g.college_id || g.department_id || g.programme_id
-                    )
-                    const badge = hasSpecificTarget
-                      ? describeAudienceGroups(groups, catalogue)
-                      : null
-
+                </div>
+              ) : (
+                <div className="pdf-grid">
+                  {recentMaterials.map(course => {
+                    const groups = normalizeAudienceGroups(course.audiences, course.audience)
+                    const targeted = groups.some(g => g.college_id || g.department_id || g.programme_id)
                     return (
                       <PDFCard
-                        key={c.id}
-                        course={c}
+                        key={course.id}
+                        course={course}
                         isUnlocked={isUnlocked}
+                        isBookmarked={bookmarks.includes(course.id)}
+                        audienceBadge={targeted ? describeAudienceGroups(groups, catalogue) : null}
                         onDownload={handleDownload}
-                        audienceBadge={badge}
-                        style={{ animationDelay: `${i * 0.05}s` }}
+                        onPreview={setPreviewCourse}
+                        onToggleBookmark={handleToggleBookmark}
                       />
                     )
-                  })
-                )}
-              </div>
-            </div>
-          </>
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Prepared Extension Slots for Phases 6 & 7 (render null until active) */}
+            <DashboardSlot title="Active Polls" />
+            <DashboardSlot title="Unread Notifications" />
+          </div>
         )}
       </main>
 
-      {/* AD MODAL */}
+      {previewCourse && (
+        <MaterialPreviewModal
+          course={previewCourse}
+          isUnlocked={isUnlocked}
+          isBookmarked={bookmarks.includes(previewCourse.id)}
+          onClose={() => setPreviewCourse(null)}
+          onDownload={c => {
+            setPreviewCourse(null)
+            void handleDownload(c.id)
+          }}
+          onToggleBookmark={handleToggleBookmark}
+        />
+      )}
+
       {pendingFileId && (
         <AdGateModal
           initialStep={access?.step ?? 'copy'}
@@ -513,24 +383,10 @@ export default function Home({
         />
       )}
 
-      {/* SHARE */}
       <ShareToast />
-      {alertMessage && <HomepageAlert key={alertMessage} message={alertMessage} />}
 
-      {/* TOAST */}
       {toast && (
-        <div
-          style={{
-            position: 'fixed',
-            top: '1.5rem',
-            right: '1.5rem',
-            zIndex: 999,
-            padding: '0.9rem 1.2rem',
-            borderRadius: 10,
-            background: 'var(--surface)',
-            border: '1px solid var(--border)',
-          }}
-        >
+        <div className="campus-toast" role="status" aria-live="polite">
           {toast.msg}
         </div>
       )}
@@ -546,18 +402,17 @@ export const getServerSideProps: GetServerSideProps = async ({ req, res }) => {
     const sb = supabaseAdmin()
     const [{ catalogue }, { data: courses }, { data: alert }] = await Promise.all([
       loadAcademicCatalogue(),
-      sb.from('courses').select('*').order('created_at', { ascending: false }),
+      sb.from('courses').select('*').order('created_at', { ascending: false }).limit(120),
       sb.from('homepage_alert').select('message').eq('id', 1).eq('enabled', true).maybeSingle(),
     ])
-    const { profile } = await loadStudentProfile(req, res, catalogue)
-
-    const totalDownloads = (courses || []).reduce((sum, c) => sum + (c.download_count || 0), 0)
+    const { device, profile } = await loadStudentProfile(req, res, catalogue)
+    const agendaRes = await agendaForDevice(device, 1, 6, '').catch(() => ({ updates: [] as AgendaItem[] }))
 
     return {
       props: {
         initialCourses: courses || [],
+        initialAgenda: agendaRes.updates || [],
         alertMessage: alert?.message ?? null,
-        totalDownloads,
         catalogue,
         initialProfile: profile,
       },
@@ -569,8 +424,8 @@ export const getServerSideProps: GetServerSideProps = async ({ req, res }) => {
     return {
       props: {
         initialCourses: [],
+        initialAgenda: [],
         alertMessage: null,
-        totalDownloads: 0,
         catalogue,
         initialProfile: null,
       },

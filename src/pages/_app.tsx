@@ -1,7 +1,9 @@
 import type { AppProps } from 'next/app'
+import Head from 'next/head'
 import '../styles/globals.css'
 import '../styles/campus.css'
 import { useEffect } from 'react'
+import PwaManager from '../components/PwaManager'
 
 export default function App({ Component, pageProps }: AppProps) {
   useEffect(() => {
@@ -19,5 +21,13 @@ export default function App({ Component, pageProps }: AppProps) {
     }
   }, [])
 
-  return <Component {...pageProps} />
+  return (
+    <>
+      <Head>
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+      </Head>
+      <PwaManager />
+      <Component {...pageProps} />
+    </>
+  )
 }

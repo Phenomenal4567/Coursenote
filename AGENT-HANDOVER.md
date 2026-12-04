@@ -1,9 +1,9 @@
 # MELNEST Campus — Agent & Engineer Handover Guide
 
-> **Last Updated:** Phase 3 Completion (Academic Structure & Account-Free Student Onboarding)  
+> **Last Updated:** Phase 4 Completion (Cross-Platform PWA & Personalized Student Dashboard)  
 > **Active Workspace:** `c:\Users\Phenomenal\Desktop\CourseNote`  
-> **Build & Test Status:** `npx tsc --noEmit` (0 errors) · `npm run build` (0 errors) · 9 targeting unit suites + 6 integration/security suites passed  
-> **Next Approved Action:** Wait for Product Owner review of Phase 3 before starting **Phase 4 (Cross-Platform PWA & Personalized Student Experience)**
+> **Build & Test Status:** `npx tsc --noEmit` (0 errors) · `npm run build` (0 errors) · Headless Edge Chromium PWA/SW/offline/responsive/theme & ad-gate tests passed  
+> **Next Approved Action:** Wait for Product Owner review of Phase 4 before starting **Phase 5 (Advanced Advertisement Management System)**
 
 ---
 
@@ -77,12 +77,12 @@ When executing database updates in Phase 3+, apply migrations in this exact non-
 
 ---
 
-## 5. How to Resume at Phase 4 After Owner Approval
+## 5. How to Resume at Phase 5 After Owner Approval
 
 1. Read `MELNEST-CAMPUS-MASTER-PLAN.md`, `ARCHITECTURE-DECISIONS.md`, and `IMPLEMENTATION-TRACKER.md`.
-2. Note on Database Migration (`prisma/campus-academics.sql`):
-   - `src/lib/academics-server.ts` serves the verified LASUSTECH seed catalogue (5 colleges, 45 departments, 46 programmes) and HMAC-signed `campus_pref` cookies automatically if `campus_universities` has not yet been created in Supabase, and switches automatically to PostgreSQL as soon as `prisma/campus-academics.sql` is applied in the Supabase SQL Editor.
-3. Start **Phase 4 (Cross-Platform PWA & Personalized Student Experience)**:
-   - Register `/sw.js` globally with versioned cache management, automatic update detection, Android install prompt, and dedicated iOS `Add to Home Screen` instructions.
-   - Build the full 5-tab mobile bottom navigation (`Home`, `Materials`, `Agenda`, `Student Voice`, `More`), personalized Student Dashboard (`/`), dedicated `/materials` discovery page (preview, bookmarks, download history, broken/missing resource shortcuts), `/more` hub, and signed-URL PDF download redirect in `/api/download/serve` to bypass Vercel's 4.5 MB serverless cap.
-4. Update checkboxes in `IMPLEMENTATION-TRACKER.md` and run `npx tsc --noEmit` + `npm run build` after every milestone.
+2. Start **Phase 5 (Advanced Advertisement Management System)**:
+   - Complete `campus_ad_summary` analytics RPC in `prisma/campus-platform.sql` and add `/api/campus/campaign-image.ts` for campaign flyer uploads/serving.
+   - Wire server-side campaign access enforcement (`campus_settings.ads`, `courses.protected`, `campus_campaigns`, `campus_ad_progress`, configurable durations, and `retain_grants`/`grant_cutoff`) into `/api/download/request.ts` and `/api/download/status.ts`.
+   - Upgrade `AdGateModal.tsx` to render dynamic campaign tasks (`view`, `visit`, `download`, `copy`, `share`, custom confirmation) with remaining duration display and honest external-action disclosures.
+   - Build the Admin Campaign Manager & Analytics UI (create/edit/reorder tasks, schedule/pause/resume/archive, academic targeting, live preview, and campaign performance metrics).
+3. Update checkboxes in `IMPLEMENTATION-TRACKER.md` and run `npx tsc --noEmit` + `npm run build` after every milestone.

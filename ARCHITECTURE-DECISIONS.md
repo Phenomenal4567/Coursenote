@@ -39,7 +39,7 @@ This document records the core architectural decisions governing the transformat
 
 ## ADR-004: Direct Signed Storage URLs to Bypass Vercel's 4.5 MB Payload Cap & Save Mobile RAM
 
-- **Status:** Accepted
+- **Status:** Implemented (Phase 4 — Downloads & Inline Previews)
 - **Context:** Vercel Serverless Functions enforce a strict **4.5 MB** HTTP request/response payload limit. In the original CourseNotes implementation, `/api/download/serve.ts` fetched entire 12–18 MB PDFs into Node memory and streamed the buffer back, while `src/pages/index.tsx` fetched the response into a browser `Blob` (`await pdf.blob()`) before creating an object URL. This risks `FUNCTION_PAYLOAD_TOO_LARGE` errors on PDFs > 4.5 MB, doubles Supabase-to-Vercel bandwidth, and spikes RAM on 2 GB Android devices.
 - **Decision:**
   1. **Downloads (`/api/download/serve`):** Keep the exact single-use 60-second JWT verification, atomic `download_tokens.redeemed` check, `verified_downloads` insert, and `increment_download_count` RPC on the server — then generate a 60-second Supabase Storage signed URL with `{ download: safeFilename }` (which instructs Supabase CDN to serve `Content-Disposition: attachment; filename="..."`) and issue a `302 Found` redirect (with inline stream fallback only when `preview=1` on small files or direct signed preview URL). Client initiates download via native navigation/anchor rather than `fetch().blob()`, reducing browser RAM overhead to near zero.

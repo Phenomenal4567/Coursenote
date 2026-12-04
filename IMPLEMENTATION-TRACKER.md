@@ -1,10 +1,10 @@
 # MELNEST Campus — Implementation Tracker
 
-> **Current Status:** Phase 3 Complete — Stopped for Product Owner Review  
-> **Production Database Modified?** No (`0` destructive or unapproved live DDL changes executed; `prisma/campus-academics.sql` ready for Supabase SQL Editor with automatic seed fallback active)  
+> **Current Status:** Phase 4 Complete — Stopped for Product Owner Review  
+> **Production Database Modified?** No (`0` destructive or unapproved live DDL changes executed)  
 > **Original Green Branding Preserved?** Yes (`public/branding/*` untouched)  
 > **Custom Domain Hardcoded?** No (retaining existing HTTPS deployment URL via environment config)  
-> **Latest Build & Verification:** `npx tsc --noEmit` (0 errors), `npm run build` (0 errors), 9 targeting unit suites + 6 end-to-end integration & security suites passed
+> **Latest Build & Verification:** `npx tsc --noEmit` (0 errors), `npm run build` (0 errors), headless Edge Chromium PWA/SW/offline/responsive/theme & ad-gate tests passed
 
 ---
 
@@ -60,22 +60,20 @@
 
 ---
 
-## Phase 4 — Cross-Platform PWA & Personalized Student Experience
+## Phase 4 — Cross-Platform PWA & Personalized Student Experience *(COMPLETE)*
 
-- [~] **4.1** Complete PWA manifest (`public/manifest.webmanifest`), Service Worker (`public/sw.js`), and Offline Fallback (`public/offline.html`):
-  - Register `/sw.js` globally in `_app.tsx` with automatic update detection banner (`SKIP_WAITING` + cache busting so no stale CourseNote assets persist).
-  - Cache app shell, `/offline.html`, `/exam`, and eligible previously viewed static content with minimal bandwidth usage.
-  - Implement Android `beforeinstallprompt` install card + dedicated iOS/iPadOS `Share → Add to Home Screen` visual guide (accessible from onboarding/More settings), while keeping normal browser usage 100% unobstructed.
-- [ ] **4.2** Complete student navigation & missing pages so zero links 404:
-  - Bottom mobile nav (`Home`, `Materials`, `Agenda`, `Student Voice`, `More`) with iPhone `env(safe-area-inset-*)` support + clean desktop navigation + header notification bell with unread count.
-  - Create `src/pages/more.tsx` linking to Help & Requests, Notifications, Bookmarks, Download History, Exam Practice (`/exam`), Academic Preferences, Install App guide, Notification Settings, Appearance Settings, About MELNEST Campus, Privacy Notice, and Contact/Support.
-- [ ] **4.3** Build Personalized Student Dashboard (`src/pages/index.tsx`):
-  - Display selected university, college/department, and level; recently uploaded materials for the student's group + university-wide items; upcoming agendas; pinned updates; active polls; unread notifications; recent admin replies; quick links (Help & Requests, Exam Practice); and preserved `HomepageAlert` compatibility.
-  - Include non-destructive **"Browse another department / level"** switcher that does not overwrite saved preferences.
-- [~] **4.4** Build dedicated Course Materials experience (`src/pages/materials.tsx` + `/api/campus/materials.ts`):
-  - Fix strict TypeScript null checks in `src/lib/campus-materials.ts` and `src/pages/api/campus/materials.ts`.
-  - Support all 9 resource categories, search, filter by semester/course/category/level, in-browser PDF preview, bookmarks, download history, **"Report broken/incorrect resource"**, and **"Request unavailable material"** prefilled links.
-  - Upgrade `/api/download/serve.ts` to validate & redeem the single-use 60s JWT, record `verified_downloads` (with `device`), increment `download_count`, and redirect (`302`) to a 60s signed Supabase Storage download URL (`{ download: filename }`) so 12–50 MB PDFs never fail Vercel's 4.5 MB serverless response limit.
+- [x] **4.1** Completed PWA manifest (`public/manifest.webmanifest`), Service Worker (`public/sw.js` `melnest-campus-shell-v2`), and global PWA lifecycle (`src/lib/pwa.ts`, `src/components/PwaManager.tsx`, `_app.tsx`):
+  - Registered `/sw.js` globally with automatic update detection banner (`SKIP_WAITING`), bounded cache cap (80 entries), and automatic stale-cache cleanup.
+  - Strictly excluded `/api/*`, `/admin/*`, `private`/`no-store` responses, and ad-gated downloads from SW caching; verified offline fallback (`/offline.html`) and eligible offline pages (`/exam`, `/about`, `/install`, `/more`, `/preferences`).
+  - Added Android/Desktop `beforeinstallprompt` install flow, dedicated iOS/iPadOS `Share → Add to Home Screen` guide (`/install`), and `viewport-fit=cover` safe-area support.
+- [x] **4.2** Completed consistent mobile bottom navigation (`Navbar.tsx` + `src/lib/features.ts`) and `/more`, `/install`, `/about` pages:
+  - Active mobile bottom nav (`Home`, `Materials`, `Agenda`, `More`) with future tabs (`Student Voice`, `Notifications`, `Help & Requests`) cleanly feature-gated so zero dead links appear.
+  - `/more` supports Academic Preferences, Bookmarked Materials (live count), Download History (live count), Exam Practice (`/exam`), Install MELNEST Campus (`/install`), Appearance (`Light`/`Dark`/`System`), and About & Privacy (`/about`).
+- [x] **4.3** Built mobile-first Personalized Student Dashboard (`src/pages/index.tsx` + `src/components/dashboard/*`):
+  - Displays selected college, department, and level (`AcademicSummaryHeader`), Quick Access strip, pinned campus alert + upcoming agendas/announcements (`AnnouncementsSection`), recently uploaded materials (with `My Group` / `All Campus` toggle), and zero-placeholder extension slots (`DashboardSlot`).
+- [x] **4.4** Built dedicated Course Materials experience (`src/pages/materials.tsx`, `MaterialPreviewModal.tsx`, `src/lib/student-materials.ts`, `/api/campus/bookmarks.ts`):
+  - Search, semester/course-code/college/department/level filters, sorting, pagination (`12`/page), ad-gated PDF previews, synced bookmarks, and local download history.
+  - Upgraded `/api/download/serve.ts` & `/api/download/request.ts` to validate/redeem single-use 60s JWTs and `302`-redirect to 60s Supabase Storage signed URLs (bypassing Vercel's 4.5 MB serverless limit and avoiding mobile `Blob` RAM spikes).
 
 ---
 
