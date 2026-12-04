@@ -59,12 +59,15 @@ export default function AdminAuditPage() {
         <button type="button" className="onboarding-btn-secondary" onClick={reload}>
           Refresh
         </button>
-        <a
-          href={`/api/admin/audit?export=csv&entity=${encodeURIComponent(entity)}&q=${encodeURIComponent(q)}`}
+        <button
+          type="button"
           className="onboarding-btn-primary"
+          onClick={() => {
+            window.location.href = `/api/admin/audit?export=csv&entity=${encodeURIComponent(entity)}&q=${encodeURIComponent(q)}`
+          }}
         >
           Export CSV
-        </a>
+        </button>
       </div>
 
       <div className="campus-panel" style={{ overflowX: 'auto' }}>

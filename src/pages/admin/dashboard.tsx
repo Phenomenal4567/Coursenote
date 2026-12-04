@@ -838,13 +838,16 @@ export default function AdminDashboard({
             <div className="admin-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '.6rem', marginBottom: '.85rem' }}>
                 <h2 style={{ margin: 0 }}>📋 All Courses ({courses.length})</h2>
-                <a
-                  href="/api/admin/bulk-courses?export=csv"
+                <button
+                  type="button"
                   className="btn-secondary"
-                  style={{ width: 'auto', padding: '.4rem .85rem', fontSize: '.8rem', textDecoration: 'none' }}
+                  style={{ width: 'auto', padding: '.4rem .85rem', fontSize: '.8rem' }}
+                  onClick={() => {
+                    window.location.href = '/api/admin/bulk-courses?export=csv'
+                  }}
                 >
                   ⬇ Export CSV
-                </a>
+                </button>
               </div>
 
               {/* Search, Level Filter & Bulk Action Controls */}

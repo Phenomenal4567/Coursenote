@@ -15,8 +15,11 @@ export default function Footer() {
           <Link href="/">Home</Link>
           <Link href="/materials">Materials</Link>
           <Link href="/agenda">Agenda</Link>
-          <Link href="/exam">Exam Practice</Link>
-          <Link href="/more">More</Link>
+          <Link href="/voice">Student Voice</Link>
+          <Link href="/help">Help</Link>
+          <Link href="/privacy">Privacy</Link>
+          <Link href="/terms">Terms &amp; Copyright</Link>
+          <Link href="/guidelines">Guidelines</Link>
         </div>
       </div>
     </footer>

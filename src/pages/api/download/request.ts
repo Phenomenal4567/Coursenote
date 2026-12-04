@@ -3,11 +3,13 @@ import { supabaseAdmin } from '../../../lib/supabase'
 import { signDownloadToken, hashToken } from '../../../lib/auth'
 import { downloadIp } from '../../../lib/download-access'
 import { resolveDownloadAccess } from '../../../lib/campaigns-server'
+import { enforceStudentFeature } from '../../../lib/platform-settings'
 import { rateLimit } from '../../../lib/rateLimit'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader('Cache-Control', 'private, no-store')
   if (req.method !== 'POST') return res.status(405).end()
+  if (!(await enforceStudentFeature(res, 'materials'))) return
 
   const { fileId, preview } = req.query
   const isPreview = preview === '1'

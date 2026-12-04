@@ -1,8 +1,10 @@
 import {campusRoute,database,expectValue,profileFor} from '../../../lib/campus-api'
 import {campusDevice} from '../../../lib/campus-session'
 import {material,publishedCourses} from '../../../lib/campus-materials'
+import {enforceStudentFeature} from '../../../lib/platform-settings'
 import {supabaseAdmin} from '../../../lib/supabase'
 export default campusRoute(['GET','POST'],async(req,res)=>{
+  if (!(await enforceStudentFeature(res, req.method === 'POST' ? 'bookmarks' : 'materials'))) return
   const device=campusDevice(req,res), sb=supabaseAdmin()
   if(req.method==='POST'){
     const {id,saved}=req.body
