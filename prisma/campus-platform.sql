@@ -261,7 +261,6 @@ alter table public.campus_profiles
   add column if not exists pwa_installed boolean not null default false;
 create index if not exists campus_profiles_activity on public.campus_profiles(last_active_at desc);
 create index if not exists courses_created_idx on public.courses(created_at desc);
-create index if not exists campus_votes_created_idx on public.campus_votes(created_at desc);
 
 create table if not exists public.campus_requests (
   id uuid primary key default gen_random_uuid(),
@@ -380,6 +379,7 @@ create table if not exists public.campus_votes (
   created_at timestamptz default now(),
   primary key (poll_id, device)
 );
+create index if not exists campus_votes_created_idx on public.campus_votes(created_at desc);
 
 create or replace function public.campus_vote(p_device text, p_poll uuid, p_choices int[]) returns void
 language plpgsql set search_path = public, pg_temp as $$
