@@ -100,12 +100,12 @@ This document records the core architectural decisions governing the transformat
 
 ## ADR-009: Defense-in-Depth Security, Serverless Rate Limiting & Privacy
 
-- **Status:** Accepted
+- **Status:** Implemented (Phase 7 — Help & Requests, Student Voice & Polls; Phase 8 — Admin Hardening)
 - **Context:** Account-free platforms are attractive targets for spam, harassment, PII doxxing, and download scraping.
 - **Decision:**
   1. **Persistent Postgres Rate Limiting (`campus_allow`):** Enforce per-device + IP-fallback rate limits in PostgreSQL across help submissions, Student Voice posts/votes/reports, ad events, download token requests, and admin login attempts.
-  2. **Content Safety & Pseudonymity in Student Voice:** Block email addresses and Nigerian/international phone numbers via server-side regex + admin pre-moderation toggle (`moderate = true` by default), never return `device_id` to clients, compute per-thread salted pseudonymous display badges (e.g., `Participant 1`, `Original Poster`) on the server, and allow 1-click session restriction (`campus_blocks`) for abusive actors.
-  3. **Strict File Validation & Isolation:** Validate magic bytes (`%PDF-`, PNG, JPEG, OLE/OOXML ZIP signatures), serve user/agenda downloads with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`, enforce Origin CSRF checks on all state-changing routes, and log administrative actions to `campus_audit`.
+  2. **Content Safety & Pseudonymity in Student Voice (`src/lib/campus-content.ts`, `src/pages/api/campus/voice.ts`):** Block email addresses, Nigerian/international phone numbers, and unsafe/shortened/non-HTTPS links via server-side validation + duplicate-submission hash detection + admin pre-moderation toggle (`moderate = true` by default). Never return raw `device` hashes to clients; compute deterministic per-thread non-identifying labels (`Original Poster`, `Anonymous #XXX`) on the server, support recurring weekly Africa/Lagos (WAT) schedules (`isVoiceScheduleOpen`), lock poll options against silent edits once votes exist, and allow 1-click session restriction (`campus_blocks`) for abusive actors.
+  3. **Strict Private Request Isolation & File Validation (`/api/campus/help.ts`, `/api/campus/help-file.ts`):** Students can only access threads owned by their `campus_device` hash (`404` on guessed IDs), private `admin_notes` are strictly stripped from student responses, attachments validate magic bytes (`%PDF-`, PNG, JPEG, WebP) and serve with `X-Content-Type-Options: nosniff` + `Content-Security-Policy: default-src 'none'; sandbox`, and administrative actions log to `campus_audit`.
 
 ---
 

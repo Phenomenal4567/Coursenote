@@ -35,6 +35,16 @@ export default function AdminDashboard({
   const [activeTab, setActiveTab] = useState<'courses' | 'agenda' | 'alert'>('courses')
   const [alertDraft, setAlertDraft] = useState(homepageAlert)
   const [savingAlert, setSavingAlert] = useState(false)
+  const [unreadRequests, setUnreadRequests] = useState(0)
+
+  useEffect(() => {
+    fetch('/api/campus/help?admin=1&summary=1', { credentials: 'include' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (d?.unreadCount) setUnreadRequests(Number(d.unreadCount))
+      })
+      .catch(() => {})
+  }, [])
 
   // Listen to url query or hash to switch tabs
   useEffect(() => {
@@ -477,6 +487,20 @@ export default function AdminDashboard({
             </p>
           </div>
           <div style={{ display: 'flex', gap: '.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <Link
+              href="/admin/help"
+              className="btn-secondary"
+              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
+            >
+              <span>🆘</span> Help &amp; Requests{unreadRequests > 0 ? ` (${unreadRequests})` : ''}
+            </Link>
+            <Link
+              href="/admin/voice"
+              className="btn-secondary"
+              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
+            >
+              <span>💬</span> Student Voice
+            </Link>
             <Link
               href="/admin/notifications"
               className="btn-secondary"

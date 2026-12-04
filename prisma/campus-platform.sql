@@ -242,17 +242,41 @@ language sql stable set search_path = public, pg_temp as $$
 $$;
 
 -- ─── 4. HELP & REQUESTS, STUDENT VOICE, POLLS, RATE LIMITING & AUDIT ─────────
+alter table public.campus_settings
+  add column if not exists reactions boolean not null default true,
+  add column if not exists max_message_length integer not null default 1800,
+  add column if not exists voice_schedule jsonb not null default '{}'::jsonb;
+
 create table if not exists public.campus_requests (
   id uuid primary key default gen_random_uuid(),
   reference bigint generated always as identity unique,
   device text not null,
   category text not null,
   subject text not null,
-  status text not null default 'pending' check (status in ('pending','in progress','resolved','closed','archived')),
+  status text not null default 'pending' check (status in ('pending','in progress','awaiting student','resolved','closed','archived')),
+  audience jsonb not null default '{}'::jsonb,
+  admin_notes text not null default '',
+  admin_unread boolean not null default true,
+  student_unread boolean not null default false,
+  first_response_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.campus_requests
+  add column if not exists audience jsonb not null default '{}'::jsonb,
+  add column if not exists admin_notes text not null default '',
+  add column if not exists admin_unread boolean not null default true,
+  add column if not exists student_unread boolean not null default false,
+  add column if not exists first_response_at timestamptz;
+
+alter table public.campus_requests drop constraint if exists campus_requests_status_check;
+alter table public.campus_requests
+  add constraint campus_requests_status_check
+  check (status in ('pending','in progress','awaiting student','resolved','closed','archived'));
+
 create index if not exists campus_requests_owner on public.campus_requests(device, updated_at desc);
+create index if not exists campus_requests_admin_feed on public.campus_requests(status, admin_unread desc, updated_at desc);
 
 create table if not exists public.campus_messages (
   id uuid primary key default gen_random_uuid(),
@@ -277,12 +301,24 @@ create table if not exists public.campus_posts (
   audience jsonb not null,
   parent_id uuid references public.campus_posts on delete cascade,
   body text not null,
+  body_hash text,
   status text not null check (status in ('pending','published','hidden','archived','rejected')),
   pinned boolean not null default false,
   closed boolean not null default false,
   created_at timestamptz not null default now()
 );
+alter table public.campus_posts add column if not exists body_hash text;
 create index if not exists campus_posts_feed on public.campus_posts(status, parent_id, pinned desc, created_at desc);
+create index if not exists campus_posts_dup on public.campus_posts(device, body_hash, created_at desc);
+
+create table if not exists public.campus_reactions (
+  post_id uuid not null references public.campus_posts on delete cascade,
+  device text not null,
+  emoji text not null,
+  created_at timestamptz not null default now(),
+  primary key (post_id, device, emoji)
+);
+create index if not exists campus_reactions_post on public.campus_reactions(post_id);
 
 create table if not exists public.campus_reports (
   id uuid primary key default gen_random_uuid(),
@@ -302,9 +338,12 @@ create table if not exists public.campus_blocks (
 create table if not exists public.campus_polls (
   id uuid primary key default gen_random_uuid(),
   question text not null,
+  description text not null default '',
+  image_path text,
   options text[] not null check (cardinality(options) between 2 and 10),
   multiple boolean not null default false,
   results boolean not null default true,
+  draft boolean not null default false,
   closed boolean not null default false,
   archived boolean not null default false,
   audience jsonb not null default '{}'::jsonb,
@@ -313,6 +352,10 @@ create table if not exists public.campus_polls (
   created_at timestamptz not null default now(),
   check (closes is null or closes > opens)
 );
+alter table public.campus_polls
+  add column if not exists description text not null default '',
+  add column if not exists image_path text,
+  add column if not exists draft boolean not null default false;
 
 create table if not exists public.campus_votes (
   poll_id uuid references public.campus_polls on delete cascade,
@@ -329,7 +372,7 @@ begin
   select * into s from public.campus_settings where id = 1 for share;
   select * into p from public.campus_polls where id = p_poll for share;
   if not s.voice or not s.polls or s.maintenance or s.voice_opens > now() or s.voice_closes <= now()
-    or p.id is null or p.closed or p.archived or p.opens > now() or p.closes <= now()
+    or p.id is null or p.draft or p.closed or p.archived or p.opens > now() or p.closes <= now()
     or exists (select 1 from public.campus_blocks where device = p_device)
     or not coalesce((select to_jsonb(a) from public.campus_profiles a where a.id = p_device), '{}'::jsonb) @> p.audience
   then raise exception 'Voting unavailable'; end if;
@@ -409,7 +452,7 @@ declare t text; f regprocedure;
 begin
   foreach t in array array[
     'campus_settings','campus_bookmarks','campus_campaigns','campus_ad_progress','campus_ad_events',
-    'campus_requests','campus_messages','campus_attachments','campus_posts','campus_reports',
+    'campus_requests','campus_messages','campus_attachments','campus_posts','campus_reactions','campus_reports',
     'campus_blocks','campus_polls','campus_votes','campus_usage','campus_audit'
   ] loop
     execute format('alter table public.%I enable row level security', t);

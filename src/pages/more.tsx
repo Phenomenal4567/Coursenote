@@ -93,6 +93,22 @@ export default function MorePage() {
               <span className="more-meta-pill">{historyCount}</span>
             </Link>
 
+            <Link href="/help" className="more-row">
+              <div>
+                <strong>Help &amp; Requests</strong>
+                <span>Request notes, report broken links, or message admins privately</span>
+              </div>
+              <span className="more-chevron" aria-hidden="true">›</span>
+            </Link>
+
+            <Link href="/notifications" className="more-row">
+              <div>
+                <strong>Notifications &amp; Push Alerts</strong>
+                <span>View campus inbox and manage device push preferences</span>
+              </div>
+              <span className="more-chevron" aria-hidden="true">›</span>
+            </Link>
+
             <Link href="/exam" className="more-row">
               <div>
                 <strong>Exam Practice (CBT)</strong>

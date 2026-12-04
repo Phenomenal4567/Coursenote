@@ -1,9 +1,9 @@
 # MELNEST Campus — Agent & Engineer Handover Guide
 
-> **Last Updated:** Phase 6 Completion (Enhanced Agenda & Cross-Platform Push Notifications)  
+> **Last Updated:** Phase 7 Completion (Student Voice, Anonymous Polls & Help & Requests)  
 > **Active Workspace:** `c:\Users\Phenomenal\Desktop\CourseNote`  
-> **Build & Test Status:** `npx tsc --noEmit` (0 errors) · `npm run build` (0 errors) · Phase 6 verification suite (14/14 checks passed)  
-> **Next Approved Action:** Wait for Product Owner review of Phase 6 before starting **Phase 7 (Student Communication: Help & Requests + Student Voice)**
+> **Build & Test Status:** `npx tsc --noEmit` (0 errors) · `npm run build` (0 errors) · Phase 7 verification suite (12/12 checks passed)  
+> **Next Approved Action:** Wait for Product Owner review of Phase 7 before starting **Phase 8 (Complete Administrative Dashboard, Multi-University & Optimization)**
 
 ---
 
@@ -77,10 +77,11 @@ When executing database updates in Phase 3+, apply migrations in this exact non-
 
 ---
 
-## 5. How to Resume at Phase 7 After Owner Approval
+## 5. How to Resume at Phase 8 After Owner Approval
 
 1. Read `MELNEST-CAMPUS-MASTER-PLAN.md`, `ARCHITECTURE-DECISIONS.md`, and `IMPLEMENTATION-TRACKER.md`.
-2. Start **Phase 7 (Student Communication: Help & Requests + Student Voice)**:
-   - Harden & complete **Help & Requests** (`src/pages/help.tsx`, `src/pages/admin/help.tsx`, `/api/campus/help.ts`, `/api/campus/help-file.ts`) with request categories, attachments, unique reference number + cryptographic Recovery Code, status workflow, and admin reply notifications.
-   - Harden & complete **Student Voice** (`src/pages/voice.tsx`, `/api/campus/voice.ts`, admin moderation & polls) with PII filtering, salted pseudonymous per-thread badges, server-enforced duplicate-vote protection, reporting/blocking, and enabling `CAMPUS_FEATURES.helpRequests` / `CAMPUS_FEATURES.studentVoice`.
+2. Start **Phase 8 (Complete Administrative Dashboard, Multi-University & Optimization)**:
+   - Unify the MELNEST Campus Administrative Overview (platform metrics, academic distribution, audit log viewer, Maintenance Mode, global settings) across all admin modules.
+   - Upgrade `verifyAdminPassword` in `src/lib/auth.ts` to timing-safe comparison + optional bcrypt hash support.
+   - Audit RLS policies, CSRF Origin checks, headers, query pagination, and low-end mobile performance.
 3. Update checkboxes in `IMPLEMENTATION-TRACKER.md` and run `npx tsc --noEmit` + `npm run build` after every milestone.

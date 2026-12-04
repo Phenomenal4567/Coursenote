@@ -101,6 +101,32 @@ export default function Home({
     }
   }, [initialProfile, catalogue])
 
+  const [unreadHelp, setUnreadHelp] = useState(0)
+  const [activePolls, setActivePolls] = useState<Array<{ id: string; question: string; closes: string | null }>>([])
+
+  useEffect(() => {
+    let mounted = true
+    fetch('/api/campus/help?summary=1')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (mounted && d?.unreadCount) setUnreadHelp(Number(d.unreadCount))
+      })
+      .catch(() => {})
+    fetch('/api/campus/voice')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (!mounted || !d?.flags?.polls || !Array.isArray(d.polls)) return
+        const open = d.polls.filter(
+          (p: any) => !p.closed && !p.archived && (!p.closes || Date.parse(p.closes) > Date.now())
+        )
+        setActivePolls(open.slice(0, 2))
+      })
+      .catch(() => {})
+    return () => {
+      mounted = false
+    }
+  }, [])
+
   const refreshAccess = useCallback(async () => {
     const version = ++statusVersion.current
     const res = await fetch('/api/download/status', { method: 'POST' })
@@ -259,15 +285,50 @@ export default function Home({
                 <strong>Agenda</strong>
                 <span>{initialAgenda.length} updates</span>
               </Link>
-              <Link href="/exam" className="dash-quick-item">
-                <strong>Exam CBT</strong>
-                <span>Practice</span>
+              <Link href="/voice" className="dash-quick-item">
+                <strong>Student Voice</strong>
+                <span>Discussions &amp; Polls</span>
               </Link>
-              <Link href="/materials?tab=bookmarks" className="dash-quick-item">
-                <strong>Bookmarks</strong>
-                <span>{bookmarks.length} saved</span>
+              <Link href="/help" className="dash-quick-item">
+                <strong>Help &amp; Requests</strong>
+                <span>{unreadHelp > 0 ? `${unreadHelp} new reply` : 'Ask admin'}</span>
               </Link>
             </nav>
+
+            {/* Unread Administrator Response Alert */}
+            {unreadHelp > 0 && (
+              <div className="unlock-banner show" style={{ margin: '0 0 1rem' }}>
+                <span>
+                  You have <strong>{unreadHelp}</strong> unread administrator response
+                  {unreadHelp === 1 ? '' : 's'} in Help &amp; Requests.{' '}
+                  <Link href="/help" style={{ fontWeight: 700, textDecoration: 'underline' }}>
+                    Open conversation →
+                  </Link>
+                </span>
+              </div>
+            )}
+
+            {/* Active Campus Polls Widget */}
+            {activePolls.length > 0 && (
+              <section className="dash-section" aria-labelledby="dash-active-polls">
+                <div className="dash-section-head">
+                  <h2 id="dash-active-polls">Active Campus Polls</h2>
+                  <Link href="/voice?tab=polls" className="dash-see-all">
+                    Vote in Student Voice →
+                  </Link>
+                </div>
+                <div style={{ display: 'grid', gap: '.6rem' }}>
+                  {activePolls.map(poll => (
+                    <Link key={poll.id} href="/voice?tab=polls" className="ads-campaign-item" style={{ textDecoration: 'none', color: 'inherit' }}>
+                      <strong>📊 {poll.question}</strong>
+                      <span className="campus-muted" style={{ fontSize: '.8rem' }}>
+                        Tap to cast your anonymous vote →
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            )}
 
             {/* Ad-Free Unlock Banner (shown only when ads are enabled and a grant is active) */}
             {access?.adsEnabled && access?.expiresAt && (

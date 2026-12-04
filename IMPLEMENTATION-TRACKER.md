@@ -1,10 +1,10 @@
 # MELNEST Campus — Implementation Tracker
 
-> **Current Status:** Phase 6 Complete — Stopped for Product Owner Review  
+> **Current Status:** Phase 7 Complete — Stopped for Product Owner Review  
 > **Production Database Modified?** No (`0` destructive or unapproved live DDL changes executed)  
 > **Original Green Branding Preserved?** Yes (`public/branding/*` untouched)  
 > **Custom Domain Hardcoded?** No (retaining existing HTTPS deployment URL via environment config)  
-> **Latest Build & Verification:** `npx tsc --noEmit` (0 errors), `npm run build` (0 errors), Phase 6 verification suite (14/14 checks passed)
+> **Latest Build & Verification:** `npx tsc --noEmit` (0 errors), `npm run build` (0 errors), Phase 7 verification suite (12/12 checks passed)
 
 ---
 
@@ -104,15 +104,14 @@
 
 ---
 
-## Phase 7 — Student Communication: Help & Requests + Student Voice
+## Phase 7 — Student Communication: Help & Requests + Student Voice *(COMPLETE)*
 
-- [~] **7.1** Harden & complete **Help & Requests** (`src/pages/help.tsx`, `src/pages/admin/help.tsx`, `/api/campus/help.ts`, `/api/campus/help-file.ts`):
-  - Fix strict TypeScript null error in `help.ts`.
-  - Support all 10 request categories, file/image attachments on both student and admin messages, unique reference number (`#1001`) + cryptographic **Request Recovery Code** so students can recover threads if cookies are cleared, status transitions (`pending`, `in progress`, `resolved`, `closed`, reopen, archive/delete), admin alerts for new requests, and push/inbox notification to student on admin reply.
-- [~] **7.2** Complete **Student Voice** (`src/pages/voice.tsx`, `/api/campus/voice.ts`, Admin Moderation & Polls UI):
-  - Fix strict TypeScript null errors in `voice.ts`.
-  - **Anonymous Discussions:** Per-thread salted pseudonymous display labels (never exposing `device_id`), PII/phone/email filter, reporting modal, and full independent admin switches (entire Student Voice on/off, discussions on/off, new posts on/off, comments on/off, pre-moderation on/off, active open/close window, rate limit, approve/reject/hide/pin/close/archive/delete/restrict abusive session).
-  - **Anonymous Polls:** Single-choice & multiple-choice polls, academic group targeting, open/close dates, public/hidden results toggle, manual close/archive, voting statistics, and server-side per-device duplicate-vote prevention with honest account-free disclaimers.
+- [x] **7.1** Hardened & completed **Help & Requests** (`src/pages/help.tsx`, `src/pages/admin/help.tsx`, `src/components/HelpDesk.tsx`, `src/pages/api/campus/help.ts`, `src/pages/api/campus/help-file.ts`, `prisma/campus-platform.sql`):
+  - Supports all 10 request categories, PDF/PNG/JPEG/WebP magic-byte validated attachments on both student and admin messages, unique `#reference` numbers, all 5 active statuses (`pending`, `in progress`, `awaiting student`, `resolved`, `closed`, plus `archived`), private `admin_notes` (never exposed to students), reopen/archive/delete spam, unread counters on both Student & Admin dashboards, analytics (total, pending, resolved, avg response time, top categories), and automatic push/inbox notifications to students on replies, status changes, and attached documents.
+- [x] **7.2** Completed **Student Voice & Anonymous Polls** (`src/pages/voice.tsx`, `src/pages/admin/voice.tsx`, `src/pages/api/campus/voice.ts`, `src/lib/campus-content.ts`, `src/lib/features.ts`, `src/pages/index.tsx`, `src/pages/more.tsx`):
+  - **Anonymous Discussions:** Non-identifying per-thread author labels (`Original Poster` / `Anonymous #XXX`), academic audience targeting (`Entire university`, College, Department, Level), inline replies, reactions (`👍 ❤️ 🙏 🔥 💡`), content reporting, PII/malicious-link filtering, duplicate-submission detection, and full backend-enforced admin toggles + configurable message length/rate limits + recurring weekly `Africa/Lagos` (WAT) schedule (e.g., Friday evenings) + moderation queue & session restrictions.
+  - **Anonymous Polls:** Draft/publish/schedule/edit/duplicate/close/reopen/archive/delete lifecycle, silent-option-change protection after voting begins, single & multiple choice, result visibility toggle, academic targeting, optional push notification on publish, live percentage bars, and server-side duplicate-vote prevention with honest account-free disclosures.
+  - Activated **Student Voice** in the mobile bottom navigation, added **Help & Requests** to `/more` & homepage quick access, and surfaced unread admin responses and active polls on the student dashboard.
 
 ---
 
