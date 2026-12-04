@@ -78,14 +78,15 @@ This document records the core architectural decisions governing the transformat
 
 ## ADR-007: Standards-Based VAPID Web Push with Durable Postgres Lease Queue
 
-- **Status:** Accepted
+- **Status:** Implemented (Phase 6)
 - **Context:** Real background push notifications are required across Android Chrome/Edge, Desktop browsers, and iOS/iPadOS 16.4+ Home Screen PWAs without paid push SaaS providers.
 - **Decision:**
   1. Use W3C Web Push + VAPID (`web-push` package) with server-held `VAPID_PRIVATE_KEY` and public `VAPID_PUBLIC_KEY`.
-  2. Restrict subscription endpoints strictly to official browser push domains (`fcm.googleapis.com`, `push.apple.com`, `updates.push.services.mozilla.com`, `notify.windows.com`) over HTTPS to prevent SSRF.
-  3. Store notices in `campus_notices` (with unique `event_key` idempotency keys) and lease delivery batches via PostgreSQL `FOR UPDATE SKIP LOCKED` (`campus_claim_push`).
-  4. Automatically prune dead subscriptions returning HTTP `404` or `410`, retry transient `408`/`429`/`5xx` responses with exponential backoff up to 5 attempts, and distinguish **Push Service Accepted** (`201`/`202`), **Pending/Retry**, **Failed**, and **Inbox Read** (`campus_notice_reads`) in Admin telemetry.
-  5. Provide explicit opt-in UI (never auto-prompting on first page load) and step-by-step iOS `Share → Add to Home Screen` instructions when running inside non-standalone Mobile Safari.
+  2. Restrict subscription endpoints strictly to official browser push domains (`fcm.googleapis.com`, `push.apple.com`, `updates.push.services.mozilla.com`, `notify.windows.com`) over HTTPS to prevent SSRF (`pushEndpoint` in `src/lib/push-notifications.ts`).
+  3. Store notices in `campus_notices` (with unique `event_key` idempotency keys and `priority` levels) and lease delivery batches via PostgreSQL `FOR UPDATE SKIP LOCKED` (`campus_claim_push`). Automatic agenda notices are created transactionally via `campus_sync_agenda_notice` (drafts/archived never notify; edits only resend when `notification_revision` is explicitly bumped).
+  4. Automatically prune dead subscriptions returning HTTP `404` or `410` (`campus_finish_push`), retry transient `408`/`429`/`5xx` responses with exponential backoff up to 5 attempts, honor per-device notification preferences (`urgentOnly`), and distinguish **Push Service Accepted** (`201`/`202`), **Pending/Retry**, **Failed**, **Expired**, and **Inbox Read** (`campus_notice_reads`) in Admin telemetry (`campus_delivery_stats`, `campus_estimate_push_audience`).
+  5. Provide explicit opt-in UI (`PushPreferences.tsx`, embedded in `/notifications` and `/preferences`) — never auto-prompting on first page load — with step-by-step iOS `Share → Add to Home Screen` instructions when running inside non-standalone Mobile Safari.
+  6. **Future Domain Migration Note:** Web Push subscriptions and installed PWAs are scoped strictly to the origin (scheme + hostname). Moving from the current Vercel HTTPS URL to a future custom domain (such as `campus.melnest.com.ng`) will require students to re-enable notifications and re-install the PWA on the new origin; in-app inbox history remains intact for any paired/transferred anonymous profile.
 
 ---
 

@@ -1,53 +1,137 @@
-import type {NextApiRequest,NextApiResponse} from 'next'
+import type { NextApiRequest, NextApiResponse } from 'next'
 import { verifyAdminToken } from '../../../lib/auth'
 import { database, expectValue, field, RequestError } from '../../../lib/campus-api'
-import { agendaAttachments, dateValue, groups } from '../../../lib/agenda-publication'
+import { agendaAttachments, agendaCategory, dateValue, groups } from '../../../lib/agenda-publication'
 import { supabaseAdmin } from '../../../lib/supabase'
-import { dispatchAfterSave, pushChannel } from '../../../lib/push-notifications'
+import { dispatchAfterSave, logAdminAudit, pushChannel } from '../../../lib/push-notifications'
 
-export default async function handler(req:NextApiRequest,res:NextApiResponse) {
-  res.setHeader('Cache-Control','no-store')
-  if(!verifyAdminToken(req.cookies.admin_token||'')) return res.status(401).json({error:'Admin sign-in required.'})
-  const sb=supabaseAdmin()
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  res.setHeader('Cache-Control', 'no-store')
+  if (!verifyAdminToken(req.cookies.admin_token || '')) {
+    return res.status(401).json({ error: 'Admin sign-in required.' })
+  }
+  const sb = supabaseAdmin()
   try {
-    const id=req.query.id || req.body?.id
-    expectValue(!id || typeof id==='string' && /^[0-9a-f-]{36}$/i.test(id),'Invalid agenda ID.')
-    if(req.method==='GET'){
-      const page=Math.min(10000,Math.max(0,parseInt(String(req.query.page),10)||0))
-      const items=database(await sb.from('agenda_items').select('*').order('created_at',{ascending:false}).range(page*25,page*25+25))||[]
-      return res.json({items:items.slice(0,25),more:items.length>25})
+    const id = req.query.id || req.body?.id
+    expectValue(!id || (typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)), 'Invalid agenda ID.')
+
+    if (req.method === 'GET') {
+      const page = Math.min(10000, Math.max(0, parseInt(String(req.query.page), 10) || 0))
+      const items =
+        database(
+          await sb
+            .from('agenda_items')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .range(page * 25, page * 25 + 25)
+        ) || []
+      return res.json({ items: items.slice(0, 25), more: items.length > 25 })
     }
-    if(req.headers.origin) expectValue(new URL(req.headers.origin).host===req.headers.host,'Invalid origin.',403)
-    if(req.method==='DELETE'){
-      expectValue(id,'Missing agenda ID.')
-      database(await sb.from('agenda_items').delete().eq('id',id))
-      return res.json({ok:true,message:'Update deleted.'})
+
+    if (req.headers.origin) {
+      expectValue(new URL(req.headers.origin).host === req.headers.host, 'Invalid origin.', 403)
     }
-    if(req.method!=='POST'){res.setHeader('Allow','GET, POST, DELETE');return res.status(405).end()}
-    expectValue(req.headers['content-type']?.startsWith('application/json'),'Send JSON.',415)
-    const b=req.body||{}
-    const row:Record<string,unknown>={title:field(b.title,200,'title'),message:field(b.message,5000,'message'),event_date:dateValue(b.event_date)}
-    const current=id ? database(await sb.from('agenda_items').select('notification_revision,publish_at,expires_at').eq('id',id).single()) : null
-    if(b.publication_state!==undefined){
-      expectValue(['published','draft','archived'].includes(b.publication_state),'Choose a publication status.')
-      row.publication_state=b.publication_state
+
+    if (req.method === 'DELETE') {
+      expectValue(id, 'Missing agenda ID.')
+      database(await sb.from('agenda_items').delete().eq('id', id))
+      void logAdminAudit('agenda.delete', String(id))
+      return res.json({ ok: true, message: 'Update deleted.' })
     }
-    if(b.priority!==undefined){
-      expectValue(['normal','important','urgent'].includes(b.priority),'Choose a priority.')
-      row.priority=b.priority
+
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'GET, POST, DELETE')
+      return res.status(405).end()
     }
-    if(b.publish_at!==undefined)row.publish_at=dateValue(b.publish_at)||new Date().toISOString()
-    if(b.expires_at!==undefined)row.expires_at=dateValue(b.expires_at)
-    const expiry=row.expires_at===undefined?current?.expires_at:row.expires_at
-    expectValue(!expiry || Date.parse(String(expiry))>Date.parse(String(row.publish_at||current?.publish_at||new Date().toISOString())),'Expiry must follow publication.')
-    if(b.pinned!==undefined)row.pinned=b.pinned===true
-    if(b.audiences!==undefined)row.audiences=groups(b.audiences)
-    if(b.attachments!==undefined)row.attachments=agendaAttachments(b.attachments)
-    if(!id)row.push_channel=pushChannel()
-    if(id && b.notify===true)row.notification_revision=(current?.notification_revision||0)+1
-    const save=id ? sb.from('agenda_items').update(row).eq('id',id).eq('notification_revision',current!.notification_revision) : sb.from('agenda_items').insert(row)
-    const item=database(await save.select().single())
-    await dispatchAfterSave()
-    return res.status(id?200:201).json({ok:true,item,message:'Agenda saved.'})
-  }catch(e){return res.status(e instanceof RequestError?e.status:503).json({error:e instanceof RequestError?e.message:'Could not save or load the agenda.'})}
+
+    expectValue(req.headers['content-type']?.startsWith('application/json'), 'Send JSON.', 415)
+    const b = req.body || {}
+
+    const baseRow: Record<string, unknown> = {
+      title: field(b.title, 200, 'title'),
+      message: field(b.message, 5000, 'message'),
+      event_date: dateValue(b.event_date),
+    }
+
+    const row: Record<string, unknown> = { ...baseRow }
+
+    let current: { notification_revision?: number; publish_at?: string; expires_at?: string | null } | null = null
+    if (id) {
+      const curRes = await sb
+        .from('agenda_items')
+        .select('notification_revision,publish_at,expires_at')
+        .eq('id', id)
+        .maybeSingle()
+      if (!curRes.error && curRes.data) {
+        current = curRes.data
+      }
+    }
+
+    if (b.category !== undefined) {
+      row.category = agendaCategory(b.category)
+    }
+    if (b.publication_state !== undefined) {
+      expectValue(['published', 'draft', 'archived'].includes(b.publication_state), 'Choose a publication status.')
+      row.publication_state = b.publication_state
+    }
+    if (b.priority !== undefined) {
+      expectValue(['normal', 'important', 'urgent'].includes(b.priority), 'Choose a priority.')
+      row.priority = b.priority
+    }
+    if (b.publish_at !== undefined) {
+      row.publish_at = dateValue(b.publish_at) || new Date().toISOString()
+    }
+    if (b.expires_at !== undefined) {
+      row.expires_at = dateValue(b.expires_at)
+    }
+    const expiry = row.expires_at === undefined ? current?.expires_at : row.expires_at
+    expectValue(
+      !expiry ||
+        Date.parse(String(expiry)) >
+          Date.parse(String(row.publish_at || current?.publish_at || new Date().toISOString())),
+      'Expiry must follow publication.'
+    )
+    if (b.pinned !== undefined) row.pinned = b.pinned === true
+    if (b.audiences !== undefined) row.audiences = groups(b.audiences)
+    if (b.attachments !== undefined) row.attachments = agendaAttachments(b.attachments)
+    if (!id) row.push_channel = pushChannel()
+    if (id && b.notify === true) {
+      row.notification_revision = (current?.notification_revision || 0) + 1
+    }
+
+    let saveQuery = id
+      ? current?.notification_revision !== undefined
+        ? sb.from('agenda_items').update(row).eq('id', id).eq('notification_revision', current.notification_revision)
+        : sb.from('agenda_items').update(row).eq('id', id)
+      : sb.from('agenda_items').insert(row)
+
+    let saved = await saveQuery.select().single()
+
+    // Pre-migration fallback if enhanced agenda columns are not yet applied in live Supabase
+    if (saved.error && (saved.error as { code?: string }).code === 'PGRST204') {
+      const fallbackQuery = id
+        ? sb.from('agenda_items').update(baseRow).eq('id', id)
+        : sb.from('agenda_items').insert(baseRow)
+      saved = await fallbackQuery.select().single()
+    }
+
+    const item = database(saved)
+    void logAdminAudit(id ? 'agenda.update' : 'agenda.create', item?.id || null, {
+      category: row.category || 'General information',
+      publication_state: row.publication_state || 'published',
+      priority: row.priority || 'normal',
+      notify: b.notify === true,
+    })
+
+    // Only dispatch when published (drafts/archived never trigger notifications)
+    if (row.publication_state !== 'draft' && row.publication_state !== 'archived') {
+      await dispatchAfterSave()
+    }
+
+    return res.status(id ? 200 : 201).json({ ok: true, item, message: 'Agenda saved.' })
+  } catch (e) {
+    return res
+      .status(e instanceof RequestError ? e.status : 503)
+      .json({ error: e instanceof RequestError ? e.message : 'Could not save or load the agenda.' })
+  }
 }

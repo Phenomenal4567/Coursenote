@@ -1,9 +1,9 @@
 # MELNEST Campus — Agent & Engineer Handover Guide
 
-> **Last Updated:** Phase 5 Completion (Advanced Advertisement Management System)  
+> **Last Updated:** Phase 6 Completion (Enhanced Agenda & Cross-Platform Push Notifications)  
 > **Active Workspace:** `c:\Users\Phenomenal\Desktop\CourseNote`  
-> **Build & Test Status:** `npx tsc --noEmit` (0 errors) · `npm run build` (0 errors) · Phase 5 verification suite (14/14 checks passed)  
-> **Next Approved Action:** Wait for Product Owner review of Phase 5 before starting **Phase 6 (Enhanced Agenda & Cross-Platform Push Notifications)**
+> **Build & Test Status:** `npx tsc --noEmit` (0 errors) · `npm run build` (0 errors) · Phase 6 verification suite (14/14 checks passed)  
+> **Next Approved Action:** Wait for Product Owner review of Phase 6 before starting **Phase 7 (Student Communication: Help & Requests + Student Voice)**
 
 ---
 
@@ -77,11 +77,10 @@ When executing database updates in Phase 3+, apply migrations in this exact non-
 
 ---
 
-## 5. How to Resume at Phase 6 After Owner Approval
+## 5. How to Resume at Phase 7 After Owner Approval
 
 1. Read `MELNEST-CAMPUS-MASTER-PLAN.md`, `ARCHITECTURE-DECISIONS.md`, and `IMPLEMENTATION-TRACKER.md`.
-2. Start **Phase 6 (Enhanced Agenda & Cross-Platform Push Notifications)**:
-   - Finalize `prisma/campus-notifications.sql` and Agenda enhancements (10 communication categories, multi-file attachments with preview/download, scheduled `publish_at` / `expires_at`, priority/pinned/draft/archive states, multi-group targeting, and explicit `"Notify students about update"` edit toggle).
-   - Complete VAPID Web Push & Student Notification Inbox (`src/lib/push-notifications.ts`, `src/pages/notifications.tsx`, `PushPreferences.tsx`) with opt-in controls, iOS 16.4+ Home Screen instructions, and automatic targeting updates when academic preferences change.
-   - Complete the dedicated Admin Notification Centre (`src/pages/admin/notifications.tsx`) with targeting, preview + confirmation, WAT scheduling, history, and delivery attempt/accepted/failed/read telemetry.
+2. Start **Phase 7 (Student Communication: Help & Requests + Student Voice)**:
+   - Harden & complete **Help & Requests** (`src/pages/help.tsx`, `src/pages/admin/help.tsx`, `/api/campus/help.ts`, `/api/campus/help-file.ts`) with request categories, attachments, unique reference number + cryptographic Recovery Code, status workflow, and admin reply notifications.
+   - Harden & complete **Student Voice** (`src/pages/voice.tsx`, `/api/campus/voice.ts`, admin moderation & polls) with PII filtering, salted pseudonymous per-thread badges, server-enforced duplicate-vote protection, reporting/blocking, and enabling `CAMPUS_FEATURES.helpRequests` / `CAMPUS_FEATURES.studentVoice`.
 3. Update checkboxes in `IMPLEMENTATION-TRACKER.md` and run `npx tsc --noEmit` + `npm run build` after every milestone.

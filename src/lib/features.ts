@@ -7,8 +7,8 @@ export const CAMPUS_FEATURES = {
   agenda: true,
   examPractice: true,
   more: true,
-  // Enabled in Phases 6 & 7 once backed by full UI + migrations
-  notifications: false,
+  // Phase 6 enabled; Phase 7 enabled once backed by full UI + migrations
+  notifications: true,
   helpRequests: false,
   studentVoice: false,
 } as const

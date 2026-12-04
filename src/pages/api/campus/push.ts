@@ -5,26 +5,90 @@ import { supabaseAdmin } from '../../../lib/supabase'
 import { rateLimit } from '../../../lib/rateLimit'
 import { downloadIp } from '../../../lib/download-access'
 
-export default campusRoute(['GET','POST','DELETE'],async(req,res)=>{
-  const device = campusDevice(req,res)
+const MISSING_CODES = new Set(['PGRST205', '42P01'])
+
+export default campusRoute(['GET', 'POST', 'PATCH', 'DELETE'], async (req, res) => {
+  const device = campusDevice(req, res)
   const channel = pushChannel()
   const vapid = vapidDetails()
   const sb = supabaseAdmin()
-  if (req.method==='GET') {
-    const current = database(await sb.from('campus_push_subscriptions').select('id').eq('device_id',device).eq('channel',channel).maybeSingle())
-    return res.json({publicKey:vapid?.publicKey || null,subscribed:Boolean(current)})
+
+  if (req.method === 'GET') {
+    const query = await sb
+      .from('campus_push_subscriptions')
+      .select('id, preferences')
+      .eq('device_id', device)
+      .eq('channel', channel)
+      .maybeSingle()
+
+    if (query.error && MISSING_CODES.has((query.error as { code?: string }).code || '')) {
+      return res.json({
+        publicKey: vapid?.publicKey || null,
+        subscribed: false,
+        preferences: { urgentOnly: false },
+        migrationPending: true,
+      })
+    }
+
+    const current = database(query)
+    return res.json({
+      publicKey: vapid?.publicKey || null,
+      subscribed: Boolean(current),
+      preferences: current?.preferences || { urgentOnly: false },
+    })
   }
-  expectValue(rateLimit('push:'+downloadIp(req),60,3600000).allowed,'Please try again later.',429)
-  if (req.method==='DELETE') {
-    database(await sb.from('campus_push_subscriptions').delete().eq('device_id',device).eq('channel',channel))
-    return res.json({ok:true})
+
+  expectValue(rateLimit('push:' + downloadIp(req), 60, 3600000).allowed, 'Please try again later.', 429)
+
+  if (req.method === 'DELETE') {
+    const del = await sb.from('campus_push_subscriptions').delete().eq('device_id', device).eq('channel', channel)
+    if (del.error && MISSING_CODES.has((del.error as { code?: string }).code || '')) {
+      return res.json({ ok: true })
+    }
+    database(del)
+    return res.json({ ok: true })
   }
-  expectValue(vapid,'Push delivery is not configured.',503)
+
+  if (req.method === 'PATCH') {
+    const urgentOnly = req.body?.urgentOnly === true
+    const upd = await sb
+      .from('campus_push_subscriptions')
+      .update({ preferences: { urgentOnly }, updated_at: new Date().toISOString() })
+      .eq('device_id', device)
+      .eq('channel', channel)
+    if (upd.error && MISSING_CODES.has((upd.error as { code?: string }).code || '')) {
+      return res.json({ ok: true, preferences: { urgentOnly } })
+    }
+    database(upd)
+    return res.json({ ok: true, preferences: { urgentOnly } })
+  }
+
+  expectValue(vapid, 'Push delivery is not configured.', 503)
   const sub = req.body || {}
-  expectValue(pushEndpoint(sub.endpoint) && typeof sub.keys?.auth==='string' && /^[\w-]{22}$/.test(sub.keys.auth)
-    && typeof sub.keys?.p256dh==='string' && /^[\w-]{87}$/.test(sub.keys.p256dh) && Buffer.from(sub.keys.p256dh,'base64url')[0]===4,'Unsupported push subscription.')
-  database(await sb.from('campus_push_subscriptions').upsert({
-    device_id:device,channel,endpoint:sub.endpoint,keys:{auth:sub.keys.auth,p256dh:sub.keys.p256dh},
-  },{onConflict:'device_id,channel'}))
-  return res.json({ok:true})
+  expectValue(
+    pushEndpoint(sub.endpoint) &&
+      typeof sub.keys?.auth === 'string' &&
+      /^[\w-]{22}$/.test(sub.keys.auth) &&
+      typeof sub.keys?.p256dh === 'string' &&
+      /^[\w-]{87}$/.test(sub.keys.p256dh) &&
+      Buffer.from(sub.keys.p256dh, 'base64url')[0] === 4,
+    'Unsupported push subscription.'
+  )
+
+  const urgentOnly = sub.preferences?.urgentOnly === true
+
+  database(
+    await sb.from('campus_push_subscriptions').upsert(
+      {
+        device_id: device,
+        channel,
+        endpoint: sub.endpoint,
+        keys: { auth: sub.keys.auth, p256dh: sub.keys.p256dh },
+        preferences: { urgentOnly },
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'device_id,channel' }
+    )
+  )
+  return res.json({ ok: true, preferences: { urgentOnly } })
 })

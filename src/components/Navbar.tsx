@@ -73,6 +73,7 @@ function Icon({ path }: { path: string }) {
 export default function Navbar() {
   const { pathname } = useRouter()
   const [theme, setTheme] = useState('light')
+  const [unreadCount, setUnreadCount] = useState(0)
 
   useEffect(() => {
     const current = () => setTheme(document.documentElement.dataset.theme || 'light')
@@ -81,6 +82,41 @@ export default function Navbar() {
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     return () => observer.disconnect()
   }, [])
+
+  useEffect(() => {
+    if (!CAMPUS_FEATURES.notifications) return
+    let active = true
+    const loadUnread = async () => {
+      try {
+        const res = await fetch('/api/campus/inbox?summary=1', { cache: 'no-store' })
+        if (!res.ok) return
+        const data = await res.json()
+        const count = Number(data?.unread || 0)
+        if (!active) return
+        setUnreadCount(count)
+        if ('setAppBadge' in navigator) {
+          if (count > 0) navigator.setAppBadge(count).catch(() => {})
+          else if ('clearAppBadge' in navigator) navigator.clearAppBadge().catch(() => {})
+        }
+      } catch {
+        /* Silent fallback when offline */
+      }
+    }
+    void loadUnread()
+    const onInboxEvent = () => void loadUnread()
+    const onSwMessage = (ev: MessageEvent) => {
+      if (ev.data?.type === 'CAMPUS_INBOX_CHANGED') void loadUnread()
+    }
+    window.addEventListener('campus:inbox', onInboxEvent)
+    window.addEventListener('focus', onInboxEvent)
+    navigator.serviceWorker?.addEventListener('message', onSwMessage)
+    return () => {
+      active = false
+      window.removeEventListener('campus:inbox', onInboxEvent)
+      window.removeEventListener('focus', onInboxEvent)
+      navigator.serviceWorker?.removeEventListener('message', onSwMessage)
+    }
+  }, [pathname])
 
   function toggleTheme() {
     const next = theme === 'dark' ? 'light' : 'dark'
@@ -115,11 +151,17 @@ export default function Navbar() {
           {CAMPUS_FEATURES.notifications && (
             <Link
               href="/notifications"
-              className="campus-tool"
-              aria-label="Notifications"
+              className="campus-tool nav-bell-wrap"
+              aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
+              title={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
               aria-current={pathname === '/notifications' ? 'page' : undefined}
             >
               <Icon path="M18 8a6 6 0 1 0-12 0c0 5-2.5 7-3 9h18c-.5-2-3-4-3-9Zm-8.5 12a3 3 0 0 0 5 0" />
+              {unreadCount > 0 && (
+                <span className="nav-bell-badge" aria-hidden="true">
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              )}
             </Link>
           )}
           <button

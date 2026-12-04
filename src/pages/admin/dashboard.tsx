@@ -16,6 +16,7 @@ import {
   lagosInputToISO,
   getEventStatus,
 } from '../../lib/agenda'
+import { AGENDA_CATEGORIES } from '../../lib/notice-types'
 
 interface Props {
   homepageAlert: { message: string; enabled: boolean } | null
@@ -68,17 +69,28 @@ export default function AdminDashboard({
   const [agendaItems, setAgendaItems] = useState<AgendaItem[]>(initialAgendaItems)
   const [editingAgendaId, setEditingAgendaId] = useState<string | null>(null)
   const [agendaSaving, setAgendaSaving] = useState(false)
+  const [uploadingAttachment, setUploadingAttachment] = useState(false)
   const [agendaForm, setAgendaForm] = useState({
     title: '',
     message: '',
+    category: 'General information',
+    priority: 'normal' as 'normal' | 'important' | 'urgent',
+    publication_state: 'published' as 'published' | 'draft' | 'archived',
     event_date: '', // format: YYYY-MM-DDTHH:mm in Lagos time
+    publish_at: '',
+    expires_at: '',
+    pinned: false,
+    notify: false,
   })
+  const [agendaAudiences, setAgendaAudiences] = useState<Audience[]>([])
+  const [agendaAttachments, setAgendaAttachments] = useState<{ name: string; path?: string; url?: string }[]>([])
+  const [linkDraft, setLinkDraft] = useState({ name: '', url: '' })
 
   function setField(k: string, v: string) {
     setForm(f => ({ ...f, [k]: v }))
   }
 
-  function setAgendaField(k: string, v: string) {
+  function setAgendaField(k: string, v: string | boolean) {
     setAgendaForm(f => ({ ...f, [k]: v }))
   }
 
@@ -211,6 +223,78 @@ export default function AdminDashboard({
   }
 
   // ─── AGENDA HANDLERS ────────────────────────────────────────────────────────
+  async function compressImageIfNeeded(file: File): Promise<{ blob: Blob; filename: string }> {
+    if (!/^image\/(jpeg|png|webp)$/i.test(file.type) || file.size <= 900 * 1024) {
+      return { blob: file, filename: file.name }
+    }
+    try {
+      const bitmap = await createImageBitmap(file)
+      const maxDim = 1600
+      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return { blob: file, filename: file.name }
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+      const compressed = await new Promise<Blob | null>(resolve =>
+        canvas.toBlob(resolve, 'image/jpeg', 0.82)
+      )
+      bitmap.close()
+      if (compressed && compressed.size < file.size) {
+        const base = file.name.replace(/\.[^.]+$/, '')
+        return { blob: compressed, filename: `${base}.jpg` }
+      }
+    } catch {
+      /* Fallback to original file if canvas compression is unavailable */
+    }
+    return { blob: file, filename: file.name }
+  }
+
+  async function handleAgendaFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files || [])
+    e.target.value = ''
+    if (!files.length) return
+    if (agendaAttachments.length + files.length > 8) {
+      return showMsg('Maximum 8 attachments or links per agenda update.', 'error')
+    }
+    setUploadingAttachment(true)
+    try {
+      const added: { name: string; path: string }[] = []
+      for (const rawFile of files) {
+        const { blob, filename } = await compressImageIfNeeded(rawFile)
+        const res = await fetch(`/api/admin/agenda-file?name=${encodeURIComponent(filename)}`, {
+          method: 'POST',
+          credentials: 'include',
+          body: blob,
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(data.error || `Failed to upload ${filename}`)
+        added.push({ name: data.name, path: data.path })
+      }
+      setAgendaAttachments(prev => [...prev, ...added])
+      showMsg(`Attached ${added.length} file${added.length === 1 ? '' : 's'}.`)
+    } catch (err: unknown) {
+      showMsg(err instanceof Error ? err.message : 'Attachment upload failed', 'error')
+    } finally {
+      setUploadingAttachment(false)
+    }
+  }
+
+  function addAgendaLink() {
+    const name = linkDraft.name.trim()
+    const url = linkDraft.url.trim()
+    if (!name || !url) return showMsg('Enter both a link label and HTTPS URL.', 'error')
+    if (!/^https:\/\//i.test(url)) return showMsg('External links must start with https://', 'error')
+    if (agendaAttachments.length >= 8) return showMsg('Maximum 8 attachments or links allowed.', 'error')
+    setAgendaAttachments(prev => [...prev, { name, url }])
+    setLinkDraft({ name: '', url: '' })
+  }
+
+  function removeAgendaAttachment(index: number) {
+    setAgendaAttachments(prev => prev.filter((_, i) => i !== index))
+  }
+
   async function handleAgendaSubmit(e: React.FormEvent) {
     e.preventDefault()
 
@@ -224,10 +308,9 @@ export default function AdminDashboard({
     setAgendaSaving(true)
 
     try {
-      let isoDate: string | null = null
-      if (agendaForm.event_date) {
-        isoDate = lagosInputToISO(agendaForm.event_date)
-      }
+      const isoEvent = agendaForm.event_date ? lagosInputToISO(agendaForm.event_date) : null
+      const isoPublish = agendaForm.publish_at ? lagosInputToISO(agendaForm.publish_at) : null
+      const isoExpires = agendaForm.expires_at ? lagosInputToISO(agendaForm.expires_at) : null
 
       const res = await fetch('/api/admin/agenda', {
         method: 'POST',
@@ -237,7 +320,16 @@ export default function AdminDashboard({
           id: editingAgendaId,
           title: agendaForm.title.trim(),
           message: agendaForm.message.trim(),
-          event_date: isoDate,
+          category: agendaForm.category,
+          priority: agendaForm.priority,
+          publication_state: agendaForm.publication_state,
+          event_date: isoEvent,
+          publish_at: isoPublish,
+          expires_at: isoExpires,
+          pinned: agendaForm.pinned,
+          audiences: agendaAudiences,
+          attachments: agendaAttachments,
+          notify: editingAgendaId ? agendaForm.notify : false,
         }),
       })
 
@@ -250,15 +342,23 @@ export default function AdminDashboard({
         setAgendaItems(prev =>
           prev.map(item => (item.id === editingAgendaId ? data.item : item))
         )
-        showMsg('Agenda update corrected successfully!')
+        showMsg(
+          agendaForm.notify
+            ? 'Agenda update saved and notification queued!'
+            : 'Agenda update saved successfully!'
+        )
       } else {
         setAgendaItems(prev => [data.item, ...prev])
-        showMsg('Agenda update published successfully!')
+        showMsg(
+          agendaForm.publication_state === 'draft'
+            ? 'Agenda draft saved (no notifications sent).'
+            : isoPublish && Date.parse(isoPublish) > Date.now()
+            ? 'Agenda update scheduled!'
+            : 'Agenda update published and notifications queued!'
+        )
       }
 
-      // Reset form
-      setAgendaForm({ title: '', message: '', event_date: '' })
-      setEditingAgendaId(null)
+      cancelAgendaEdit()
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to save agenda update'
       showMsg(message, 'error')
@@ -272,8 +372,17 @@ export default function AdminDashboard({
     setAgendaForm({
       title: item.title,
       message: item.message,
+      category: item.category || 'General information',
+      priority: item.priority || 'normal',
+      publication_state: item.publication_state || 'published',
       event_date: toLagosInputDateTime(item.event_date),
+      publish_at: toLagosInputDateTime(item.publish_at || null),
+      expires_at: toLagosInputDateTime(item.expires_at || null),
+      pinned: Boolean(item.pinned),
+      notify: false,
     })
+    setAgendaAudiences((item.audiences as Audience[]) || [])
+    setAgendaAttachments(item.attachments || [])
     const formElem = document.getElementById('agenda-form-card')
     if (formElem) {
       formElem.scrollIntoView({ behavior: 'smooth' })
@@ -282,7 +391,21 @@ export default function AdminDashboard({
 
   function cancelAgendaEdit() {
     setEditingAgendaId(null)
-    setAgendaForm({ title: '', message: '', event_date: '' })
+    setAgendaForm({
+      title: '',
+      message: '',
+      category: 'General information',
+      priority: 'normal',
+      publication_state: 'published',
+      event_date: '',
+      publish_at: '',
+      expires_at: '',
+      pinned: false,
+      notify: false,
+    })
+    setAgendaAudiences([])
+    setAgendaAttachments([])
+    setLinkDraft({ name: '', url: '' })
   }
 
   async function handleAgendaDelete(id: string, title: string) {
@@ -354,6 +477,13 @@ export default function AdminDashboard({
             </p>
           </div>
           <div style={{ display: 'flex', gap: '.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <Link
+              href="/admin/notifications"
+              className="btn-secondary"
+              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
+            >
+              <span>🔔</span> Notifications
+            </Link>
             <Link
               href="/admin/ads"
               className="btn-secondary"
@@ -744,9 +874,61 @@ export default function AdminDashboard({
                     />
                   </div>
 
+                  <div className="form-group">
+                    <label htmlFor="agenda-category">Category *</label>
+                    <select
+                      id="agenda-category"
+                      value={agendaForm.category}
+                      onChange={e => setAgendaField('category', e.target.value)}
+                    >
+                      {AGENDA_CATEGORIES.map(cat => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="agenda-priority">Priority</label>
+                    <select
+                      id="agenda-priority"
+                      value={agendaForm.priority}
+                      onChange={e => setAgendaField('priority', e.target.value)}
+                    >
+                      <option value="normal">Normal</option>
+                      <option value="important">Important</option>
+                      <option value="urgent">Urgent / Emergency</option>
+                    </select>
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="agenda-status">Publication Status</label>
+                    <select
+                      id="agenda-status"
+                      value={agendaForm.publication_state}
+                      onChange={e => setAgendaField('publication_state', e.target.value)}
+                    >
+                      <option value="published">Published (or Scheduled)</option>
+                      <option value="draft">Draft (hidden, no notifications)</option>
+                      <option value="archived">Archived (hidden from feed)</option>
+                    </select>
+                  </div>
+
+                  <div className="form-group" style={{ justifyContent: 'center' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '.5rem', marginTop: '1.2rem' }}>
+                      <input
+                        type="checkbox"
+                        checked={agendaForm.pinned}
+                        onChange={e => setAgendaField('pinned', e.target.checked)}
+                      />
+                      Pin to top of Agenda &amp; Dashboard
+                    </label>
+                  </div>
+
                   <div className="form-group full">
                     <label htmlFor="agenda-datetime">
-                      Event or Deadline Date &amp; Time (optional — leave empty for general announcements)
+                      Event or Deadline Date &amp; Time (optional — Africa/Lagos WAT)
                     </label>
                     <div className="admin-datetime-group">
                       <input
@@ -766,9 +948,26 @@ export default function AdminDashboard({
                         </button>
                       )}
                     </div>
-                    <small style={{ color: 'var(--text3)', fontSize: '.75rem', marginTop: '.25rem' }}>
-                      All dates &amp; times are entered and published in <strong>Africa/Lagos time (WAT)</strong>.
-                    </small>
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="agenda-publish-at">Schedule Publication (WAT, optional)</label>
+                    <input
+                      id="agenda-publish-at"
+                      type="datetime-local"
+                      value={agendaForm.publish_at}
+                      onChange={e => setAgendaField('publish_at', e.target.value)}
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="agenda-expires-at">Expiration Date &amp; Time (WAT, optional)</label>
+                    <input
+                      id="agenda-expires-at"
+                      type="datetime-local"
+                      value={agendaForm.expires_at}
+                      onChange={e => setAgendaField('expires_at', e.target.value)}
+                    />
                   </div>
 
                   <div className="form-group full">
@@ -783,18 +982,116 @@ export default function AdminDashboard({
                       maxLength={5000}
                     />
                   </div>
+
+                  <div className="form-group full">
+                    <AudienceGroups value={agendaAudiences} onChange={setAgendaAudiences} />
+                  </div>
+
+                  {/* Attachments & External Links */}
+                  <div className="form-group full">
+                    <label htmlFor="agenda-files">
+                      Attachments (PDF, Word, Excel, PNG, JPEG, WebP · up to 8 items · large images auto-compressed)
+                    </label>
+                    <input
+                      id="agenda-files"
+                      type="file"
+                      multiple
+                      accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp"
+                      disabled={uploadingAttachment}
+                      onChange={e => void handleAgendaFileUpload(e)}
+                    />
+                    {uploadingAttachment && (
+                      <small style={{ color: 'var(--accent2)' }}>Uploading &amp; validating attachment…</small>
+                    )}
+
+                    <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', marginTop: '.65rem' }}>
+                      <input
+                        type="text"
+                        placeholder="External link label (e.g. Exam Portal)"
+                        value={linkDraft.name}
+                        onChange={e => setLinkDraft(d => ({ ...d, name: e.target.value }))}
+                        style={{ flex: '1 1 180px' }}
+                      />
+                      <input
+                        type="url"
+                        placeholder="https://…"
+                        value={linkDraft.url}
+                        onChange={e => setLinkDraft(d => ({ ...d, url: e.target.value }))}
+                        style={{ flex: '2 1 220px' }}
+                      />
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        style={{ width: 'auto', padding: '.45rem .85rem' }}
+                        onClick={addAgendaLink}
+                      >
+                        + Add Link
+                      </button>
+                    </div>
+
+                    {agendaAttachments.length > 0 && (
+                      <ul style={{ listStyle: 'none', padding: 0, margin: '.65rem 0 0', display: 'grid', gap: '.4rem' }}>
+                        {agendaAttachments.map((att, idx) => (
+                          <li
+                            key={`${att.path || att.url}-${idx}`}
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: '.5rem',
+                              padding: '.45rem .65rem',
+                              borderRadius: '8px',
+                              border: '1px solid var(--border)',
+                              background: 'var(--surface2)',
+                              fontSize: '.82rem',
+                            }}
+                          >
+                            <span>
+                              {att.url ? '🔗' : '📎'} <strong>{att.name}</strong>
+                              {att.url ? ` (${att.url})` : ''}
+                            </span>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              style={{ width: 'auto', padding: '.2rem .55rem', fontSize: '.74rem' }}
+                              onClick={() => removeAgendaAttachment(idx)}
+                            >
+                              Remove
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  {editingAgendaId && (
+                    <div className="form-group full">
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '.5rem', fontWeight: 600 }}>
+                        <input
+                          type="checkbox"
+                          checked={agendaForm.notify}
+                          onChange={e => setAgendaField('notify', e.target.checked)}
+                        />
+                        Send a fresh notification to eligible students about this update (unchecked = silent edit)
+                      </label>
+                    </div>
+                  )}
                 </div>
 
                 <button
                   className="btn-submit"
                   type="submit"
-                  disabled={agendaSaving}
+                  disabled={agendaSaving || uploadingAttachment}
                   style={{ marginTop: '1rem' }}
                 >
                   {agendaSaving
                     ? 'Saving update…'
                     : editingAgendaId
-                    ? '💾 Save Correction'
+                    ? '💾 Save Changes'
+                    : agendaForm.publication_state === 'draft'
+                    ? '📝 Save Draft'
+                    : agendaForm.publish_at
+                    ? '🗓️ Schedule Agenda Update'
                     : '📢 Publish to Agenda'}
                 </button>
               </form>

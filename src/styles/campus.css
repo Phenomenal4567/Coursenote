@@ -236,3 +236,14 @@
 .ads-table{width:100%;border-collapse:collapse;font-size:.86rem}
 .ads-table th,.ads-table td{text-align:left;padding:.55rem .65rem;border-bottom:1px solid var(--border)}
 .ads-table th{color:var(--text3);font-size:.75rem;text-transform:uppercase;letter-spacing:.04em}
+
+/* Phase 6: Enhanced Agenda, Attachments & Notification Inbox */
+.nav-bell-wrap{position:relative}
+.nav-bell-badge{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 4px;border-radius:999px;background:#dc2626;color:#fff;font-size:.68rem;font-weight:800;display:inline-flex;align-items:center;justify-content:center;line-height:1}
+.unread-notice-card{border-color:color-mix(in srgb,var(--accent) 55%,var(--border));background:color-mix(in srgb,var(--accent) 6%,var(--surface))}
+.agenda-card-urgent{border-color:rgba(220,38,38,.45);box-shadow:0 0 0 1px rgba(220,38,38,.15)}
+.agenda-image-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.75rem;margin:.85rem 0}
+.agenda-image-figure{margin:0;padding:.5rem;border-radius:10px;border:1px solid var(--border);background:var(--surface2)}
+.agenda-inline-img{width:100%;max-height:220px;object-fit:cover;border-radius:8px;display:block}
+.agenda-attachment-list{display:flex;flex-wrap:wrap;gap:.5rem;margin:.75rem 0}
+.agenda-attachment-row{display:inline-flex;align-items:center;gap:.35rem;flex-wrap:wrap}

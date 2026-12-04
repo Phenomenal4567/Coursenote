@@ -1,10 +1,10 @@
 # MELNEST Campus — Implementation Tracker
 
-> **Current Status:** Phase 5 Complete — Stopped for Product Owner Review  
+> **Current Status:** Phase 6 Complete — Stopped for Product Owner Review  
 > **Production Database Modified?** No (`0` destructive or unapproved live DDL changes executed)  
 > **Original Green Branding Preserved?** Yes (`public/branding/*` untouched)  
 > **Custom Domain Hardcoded?** No (retaining existing HTTPS deployment URL via environment config)  
-> **Latest Build & Verification:** `npx tsc --noEmit` (0 errors), `npm run build` (0 errors), Phase 5 verification suite (14/14 checks passed)
+> **Latest Build & Verification:** `npx tsc --noEmit` (0 errors), `npm run build` (0 errors), Phase 6 verification suite (14/14 checks passed)
 
 ---
 
@@ -92,18 +92,15 @@
 
 ---
 
-## Phase 6 — Enhanced Agenda & Cross-Platform Push Notifications
+## Phase 6 — Enhanced Agenda & Cross-Platform Push Notifications *(COMPLETE)*
 
-- [~] **6.1** Finalize `prisma/campus-notifications.sql` & Agenda enhancements:
-  - Add agenda category/type field supporting all 10 communication types (Lecture, Exam Timetable, Assignment Reminder, Practical Schedule, Academic Deadline, School Event, Timetable Change, Emergency Announcement, Departmental Info, General University Update).
-  - Support multiple validated attachments (PDF, DOCX/DOC, XLSX/XLS, PNG, JPEG via signed upload + external HTTPS links) with student inline preview & download.
-  - Support scheduled `publish_at`, `expires_at`, `priority`, `pinned`, `publication_state` (`draft`, `published`, `archived`), multi-group `audiences`, and explicit `"Notify students about update"` checkbox on edits.
-- [~] **6.2** Complete VAPID Web Push & Student Inbox (`src/lib/push-notifications.ts`, `src/pages/notifications.tsx`, `PushPreferences.tsx`):
-  - Generate/configure VAPID keypair instructions (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`) + optional `CRON_SECRET`.
-  - Ensure changing academic preferences automatically updates audience matching on `campus_profiles` for existing `campus_push_subscriptions`.
-  - Add clear iOS 16.4+ Home Screen installation & permission setup steps.
-- [~] **6.3** Complete Dedicated Admin Notification Centre (`src/pages/admin/notifications.tsx`):
-  - Support all 9 notification types, targeting (`Everyone`, University, College, Department, Programme, Level, multiple groups, or individual anonymous device), optional icon/image & deep-link destination, immediate or scheduled (`Africa/Lagos` WAT) delivery, preview + audience confirmation step, history, and delivery attempt / accepted / failed / read statistics.
+- [x] **6.1** Finalized `prisma/campus-notifications.sql` and Agenda enhancements (`src/lib/notice-types.ts`, `src/lib/agenda-publication.ts`, `src/pages/api/admin/agenda.ts`, `src/pages/api/admin/agenda-file.ts`, `src/pages/api/agenda/file.ts`, `src/pages/admin/dashboard.tsx`, `src/pages/agenda.tsx`):
+  - Added `category` supporting all 9 required agenda categories (`Lecture announcement`, `Examination timetable`, `Assignment reminder`, `Practical schedule`, `Academic deadline`, `Timetable change`, `School event`, `Emergency announcement`, `General information`).
+  - Added multiple validated attachments (PDF, Word, Excel, PNG, JPEG, WebP with magic-byte verification, client-side image compression, and HTTPS links), inline image gallery & PDF preview/downloads on `/agenda` (free of ad tasks), native Share with Copy Link fallback, `?item=<id>` deep-link banner, and full Admin Agenda drafting/scheduling/pinning/targeting/expiry/resend controls in `Africa/Lagos` (WAT).
+- [x] **6.2** Completed standards-based VAPID Web Push, Student Inbox, and Notification Bell (`src/lib/push-notifications.ts`, `public/sw.js`, `src/pages/api/campus/push.ts`, `src/pages/api/campus/inbox.ts`, `src/components/PushPreferences.tsx`, `src/pages/notifications.tsx`, `src/pages/preferences.tsx`, `src/components/Navbar.tsx`, `src/lib/features.ts`):
+  - Enabled `CAMPUS_FEATURES.notifications = true`, live unread Notification Bell badge + App Badging API (`setAppBadge`), `urgentOnly` per-device push preference, non-intrusive opt-in onboarding with dedicated iOS 16.4+ `Share → Add to Home Screen` instructions, automatic targeting updates when academic preferences change, and graceful pre-migration fallbacks.
+- [x] **6.3** Completed Dedicated Admin Notification Centre (`src/pages/admin/notifications.tsx`, `src/pages/api/admin/notifications.ts`, `src/pages/api/admin/dispatch.ts`):
+  - All 9 notification categories, priority levels (`normal`/`important`/`urgent`), targeting (Everyone, University, College, Department, Programme, Level, multiple groups, or individual anonymous device), WAT scheduling, Preview & Audience Confirmation with live targeted subscription estimate (`campus_estimate_push_audience`), audit logging, automatic 404/410 subscription cleanup, retry queue, and transparent delivery/acceptance/read analytics.
 
 ---
 

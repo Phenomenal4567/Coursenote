@@ -130,6 +130,7 @@ self.addEventListener('push', event => {
         tag: data.id || 'melnest-campus-update',
         icon: data.icon?.startsWith('/branding/campus/') ? data.icon : '/branding/campus/icon-192.png',
         badge: '/branding/campus/badge-72.png',
+        requireInteraction: data.priority === 'urgent',
         data: { path: studentPath(data.path), id: data.id },
       })
       const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })

@@ -182,6 +182,27 @@ export default function AgendaPage({
     }
   }
 
+  const focusedItemId = typeof router.query.item === 'string' ? router.query.item : ''
+
+  async function handleShareUpdate(update: AgendaItem) {
+    const shareUrl = `${window.location.origin}/agenda?item=${encodeURIComponent(update.id)}`
+    const shareText = `${update.title} — ${brand.name}`
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: update.title, text: shareText, url: shareUrl })
+        return
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl)
+      showAdminToast('Announcement link copied to clipboard.')
+    } catch {
+      showAdminToast('Copy this link from your browser address bar.', 'error')
+    }
+  }
+
   return (
     <>
       <Head>
@@ -389,23 +410,43 @@ export default function AgendaPage({
         ) : (
           /* LIST OF UPDATES - NEWEST FIRST */
           <div className="agenda-list">
+            {focusedItemId && (
+              <div className="agenda-admin-banner" style={{ marginBottom: '.5rem' }}>
+                <span>Viewing a specific announcement opened from a notification or shared link.</span>
+                <Link href="/agenda" className="btn-secondary" style={{ width: 'auto', padding: '.3rem .75rem', fontSize: '.78rem', textDecoration: 'none' }}>
+                  View all agenda updates
+                </Link>
+              </div>
+            )}
             {filteredUpdates.map(update => {
               const status = getEventStatus(update.event_date)
+              const imageAttachments = (update.attachments || [])
+                .map((file, index) => ({ file, index }))
+                .filter(x => x.file.path && /\.(png|jpe?g|webp)$/i.test(x.file.path))
+              const otherAttachments = (update.attachments || [])
+                .map((file, index) => ({ file, index }))
+                .filter(x => !(x.file.path && /\.(png|jpe?g|webp)$/i.test(x.file.path)))
 
               return (
-                <article key={update.id} className="agenda-card">
+                <article
+                  key={update.id}
+                  id={`agenda-${update.id}`}
+                  className={`agenda-card${update.priority === 'urgent' ? ' agenda-card-urgent' : ''}`}
+                >
                   <div className="agenda-card-header">
                     <h2 className="agenda-card-title">{update.title}</h2>
                     <div className="agenda-badges">
-                      {update.pinned && <strong>Pinned</strong>}
-                      {update.priority && update.priority !== 'normal' && <strong>{update.priority}</strong>}
+                      {update.pinned && <span className="dash-pill pinned">📌 Pinned</span>}
+                      {update.priority === 'urgent' && <span className="dash-pill upcoming">🚨 Urgent</span>}
+                      {update.priority === 'important' && <span className="dash-pill pinned">Important</span>}
+                      {update.category && <span className="dash-uni-badge">{update.category}</span>}
                       {status === 'upcoming' && (
                         <span className="agenda-badge upcoming">⏳ Upcoming</span>
                       )}
                       {status === 'past' && (
                         <span className="agenda-badge past">Passed</span>
                       )}
-                      {status === 'announcement' && (
+                      {status === 'announcement' && !update.category && (
                         <span className="agenda-badge announcement">📢 Notice</span>
                       )}
                     </div>
@@ -429,21 +470,71 @@ export default function AgendaPage({
                   {/* Message Body */}
                   <div className="agenda-message-text">{update.message}</div>
 
-                  {update.attachments?.map((file,index) => <p key={index}>
-                    {file.url ? <a href={file.url} target="_blank" rel="noopener noreferrer">{file.name}</a> : <>
-                      <a href={'/api/agenda/file?item='+update.id+'&index='+index}>Download {file.name}</a>
-                      {file.path && /\.(pdf|png|jpe?g)$/i.test(file.path) && <> · <a target="_blank" rel="noopener noreferrer" href={'/api/agenda/file?item='+update.id+'&index='+index+'&preview=1'}>Preview</a></>}
-                    </>}
-                  </p>)}
+                  {/* Inline Image Attachments */}
+                  {imageAttachments.length > 0 && (
+                    <div className="agenda-image-grid">
+                      {imageAttachments.map(({ file, index }) => {
+                        const previewUrl = `/api/agenda/file?item=${encodeURIComponent(update.id)}&index=${index}&preview=1`
+                        const downloadUrl = `/api/agenda/file?item=${encodeURIComponent(update.id)}&index=${index}`
+                        return (
+                          <figure key={index} className="agenda-image-figure">
+                            <a href={previewUrl} target="_blank" rel="noopener noreferrer">
+                              <img src={previewUrl} alt={file.name} loading="lazy" className="agenda-inline-img" />
+                            </a>
+                            <figcaption style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.5rem', fontSize: '.78rem', marginTop: '.35rem' }}>
+                              <span className="campus-muted">{file.name}</span>
+                              <a href={downloadUrl}>Download</a>
+                            </figcaption>
+                          </figure>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  {/* Document & External Link Attachments (Always Ad-Free) */}
+                  {otherAttachments.length > 0 && (
+                    <div className="agenda-attachment-list">
+                      {otherAttachments.map(({ file, index }) => (
+                        <div key={index} className="agenda-attachment-row">
+                          {file.url ? (
+                            <a href={file.url} target="_blank" rel="noopener noreferrer" className="onboarding-btn-secondary">
+                              🔗 {file.name} ↗
+                            </a>
+                          ) : (
+                            <>
+                              <a href={`/api/agenda/file?item=${encodeURIComponent(update.id)}&index=${index}`} className="onboarding-btn-secondary">
+                                📎 Download {file.name}
+                              </a>
+                              {file.path && /\.pdf$/i.test(file.path) && (
+                                <a
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  href={`/api/agenda/file?item=${encodeURIComponent(update.id)}&index=${index}&preview=1`}
+                                  className="onboarding-btn-secondary"
+                                >
+                                  Preview PDF ↗
+                                </a>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   {/* Card Meta Footer */}
-                  <div className="agenda-card-meta">
+                  <div className="agenda-card-meta" style={{ justifyContent: 'space-between' }}>
                     <span className="agenda-meta-posted">
                       <span>🗓️</span> Posted on {formatLagosDateTime(update.publish_at || update.created_at)}
+                      {update.updated_at && update.updated_at !== update.created_at && ' (Updated)'}
                     </span>
-                    {update.updated_at && update.updated_at !== update.created_at && (
-                      <span>(Updated)</span>
-                    )}
+                    <button
+                      type="button"
+                      className="onboarding-link-btn"
+                      onClick={() => void handleShareUpdate(update)}
+                    >
+                      Share ↗
+                    </button>
                   </div>
 
                   {/* ADMIN EDIT / DELETE ACTION BUTTONS */}
