@@ -247,7 +247,7 @@ alter table public.campus_settings
   add column if not exists max_message_length integer not null default 1800,
   add column if not exists voice_schedule jsonb not null default '{}'::jsonb,
   add column if not exists display_name text not null default 'MELNEST Campus',
-  add column if not exists platform_description text not null default 'Everything campus. One place.',
+  add column if not exists platform_description text not null default 'Everthing you need on campus',
   add column if not exists default_university text not null default 'lasustech',
   add column if not exists maintenance_message text not null default 'MELNEST Campus is undergoing scheduled maintenance. Please check back shortly.',
   add column if not exists maintenance_reopens_at timestamptz,

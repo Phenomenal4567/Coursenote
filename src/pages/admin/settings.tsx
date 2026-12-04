@@ -28,7 +28,7 @@ export default function AdminSettingsPage() {
   const [msg, setMsg] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null)
 
   const [displayName, setDisplayName] = useState('MELNEST Campus')
-  const [platformDescription, setPlatformDescription] = useState('Everything campus. One place.')
+  const [platformDescription, setPlatformDescription] = useState('Everthing you need on campus')
   const [support, setSupport] = useState('')
   const [defaultUniversity, setDefaultUniversity] = useState('lasustech')
   const [maintenance, setMaintenance] = useState(false)
@@ -45,7 +45,7 @@ export default function AdminSettingsPage() {
     const c = data?.config
     if (!c) return
     setDisplayName(c.displayName || 'MELNEST Campus')
-    setPlatformDescription(c.platformDescription || 'Everything campus. One place.')
+    setPlatformDescription(c.platformDescription || 'Everthing you need on campus')
     setSupport(c.support || '')
     setDefaultUniversity(c.defaultUniversity || 'lasustech')
     setMaintenance(Boolean(c.maintenance))

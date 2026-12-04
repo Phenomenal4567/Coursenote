@@ -23,7 +23,7 @@ export interface PlatformConfig {
 
 const DEFAULT_CONFIG: PlatformConfig = {
   displayName: 'MELNEST Campus',
-  platformDescription: 'Everything campus. One place.',
+  platformDescription: 'Everthing you need on campus',
   support: '',
   defaultUniversity: 'lasustech',
   maintenance: false,

@@ -33,7 +33,7 @@
 - [x] **2.1** Preserve original green MELNEST assets in `public/branding/` untouched; generate complete purple MELNEST Campus asset suite in `public/branding/campus/`:
   - [x] Square icon marks (`mark-light.png`, `mark-dark.png`, `icon-192.png`, `icon-512.png`, `maskable-192.png`, `maskable-512.png`, `apple-touch-icon.png`, `favicon-16.png`, `favicon-32.png`, `favicon.ico`, `badge-72.png`, `social.png`).
   - [x] Horizontal lockups with `MELNEST` + `CAMPUS` designation for light & dark backgrounds (`logo-light.png`, `logo-dark.png`).
-- [x] **2.2** Expand centralized `src/lib/brand.ts` with official palette tokens (`#7C3AED`, `#4C1D95`, `#6D28D9`, `#A78BFA`, `#EDE9FE`, `#F5F3FF`, `#FFFFFF`, `#111827`, `#6B7280`), product statement, tagline (`"Everything campus. One place."`), and `"A product of MELNEST"` attribution (zero hardcoded `campus.melnest.com.ng`, zero dead ecosystem links).
+- [x] **2.2** Expand centralized `src/lib/brand.ts` with official palette tokens (`#7C3AED`, `#4C1D95`, `#6D28D9`, `#A78BFA`, `#EDE9FE`, `#F5F3FF`, `#FFFFFF`, `#111827`, `#6B7280`), product statement, tagline (`"Everthing you need on campus"`), and `"A product of MELNEST"` attribution (zero hardcoded `campus.melnest.com.ng`, zero dead ecosystem links).
 - [x] **2.3** Align `src/styles/globals.css`, `src/styles/campus.css`, `src/pages/_document.tsx`, and `src/pages/_app.tsx`:
   - Imported `campus.css` in `_app.tsx`.
   - Eliminated light/dark hydration flash via pre-paint inline theme script in `_document.tsx` matching `_app.tsx`.

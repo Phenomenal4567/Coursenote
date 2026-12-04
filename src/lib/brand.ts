@@ -2,11 +2,11 @@ export const brand = {
   name: 'MELNEST Campus',
   shortName: 'Campus',
   parentBrand: 'MELNEST',
-  tagline: 'Everything campus. One place.',
+  tagline: 'Everthing you need on campus',
   statement: 'Your campus life, in your pocket.',
   attribution: 'A product of MELNEST',
   description:
-    'Everything campus. One place. Access course materials, campus announcements, exam practice, and student resources — your campus life, in your pocket.',
+    'Everthing you need on campus Access course materials, campus announcements, exam practice, and student resources — your campus life, in your pocket.',
   themeColor: '#7C3AED',
   themeColorDark: '#12101B',
   colors: {
