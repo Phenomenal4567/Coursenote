@@ -1,7 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '../../../lib/supabase'
 import { signDownloadToken, hashToken } from '../../../lib/auth'
-import { downloadIp, getDownloadAccess } from '../../../lib/download-access'
+import { downloadIp } from '../../../lib/download-access'
+import { resolveDownloadAccess } from '../../../lib/campaigns-server'
 import { rateLimit } from '../../../lib/rateLimit'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -16,10 +17,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
-    const { access, sessionId } = await getDownloadAccess(req)
-    if (!access.expiresAt) {
-      return res.status(403).json({ error: 'Complete the access step to unlock materials.' })
+    const { access, sessionId } = await resolveDownloadAccess(req, res, fileId)
+    if (!access.unlocked) {
+      return res.status(403).json({
+        error: 'Complete the required advertisement steps to unlock downloads.',
+        mode: access.mode,
+      })
     }
+
     const sb = supabaseAdmin()
     const { data: course } = await sb.from('courses').select('id,title').eq('id', fileId).single()
     if (!course) return res.status(404).json({ error: 'Course not found' })

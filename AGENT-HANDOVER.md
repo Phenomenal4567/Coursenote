@@ -1,9 +1,9 @@
 # MELNEST Campus — Agent & Engineer Handover Guide
 
-> **Last Updated:** Phase 4 Completion (Cross-Platform PWA & Personalized Student Dashboard)  
+> **Last Updated:** Phase 5 Completion (Advanced Advertisement Management System)  
 > **Active Workspace:** `c:\Users\Phenomenal\Desktop\CourseNote`  
-> **Build & Test Status:** `npx tsc --noEmit` (0 errors) · `npm run build` (0 errors) · Headless Edge Chromium PWA/SW/offline/responsive/theme & ad-gate tests passed  
-> **Next Approved Action:** Wait for Product Owner review of Phase 4 before starting **Phase 5 (Advanced Advertisement Management System)**
+> **Build & Test Status:** `npx tsc --noEmit` (0 errors) · `npm run build` (0 errors) · Phase 5 verification suite (14/14 checks passed)  
+> **Next Approved Action:** Wait for Product Owner review of Phase 5 before starting **Phase 6 (Enhanced Agenda & Cross-Platform Push Notifications)**
 
 ---
 
@@ -77,12 +77,11 @@ When executing database updates in Phase 3+, apply migrations in this exact non-
 
 ---
 
-## 5. How to Resume at Phase 5 After Owner Approval
+## 5. How to Resume at Phase 6 After Owner Approval
 
 1. Read `MELNEST-CAMPUS-MASTER-PLAN.md`, `ARCHITECTURE-DECISIONS.md`, and `IMPLEMENTATION-TRACKER.md`.
-2. Start **Phase 5 (Advanced Advertisement Management System)**:
-   - Complete `campus_ad_summary` analytics RPC in `prisma/campus-platform.sql` and add `/api/campus/campaign-image.ts` for campaign flyer uploads/serving.
-   - Wire server-side campaign access enforcement (`campus_settings.ads`, `courses.protected`, `campus_campaigns`, `campus_ad_progress`, configurable durations, and `retain_grants`/`grant_cutoff`) into `/api/download/request.ts` and `/api/download/status.ts`.
-   - Upgrade `AdGateModal.tsx` to render dynamic campaign tasks (`view`, `visit`, `download`, `copy`, `share`, custom confirmation) with remaining duration display and honest external-action disclosures.
-   - Build the Admin Campaign Manager & Analytics UI (create/edit/reorder tasks, schedule/pause/resume/archive, academic targeting, live preview, and campaign performance metrics).
+2. Start **Phase 6 (Enhanced Agenda & Cross-Platform Push Notifications)**:
+   - Finalize `prisma/campus-notifications.sql` and Agenda enhancements (10 communication categories, multi-file attachments with preview/download, scheduled `publish_at` / `expires_at`, priority/pinned/draft/archive states, multi-group targeting, and explicit `"Notify students about update"` edit toggle).
+   - Complete VAPID Web Push & Student Notification Inbox (`src/lib/push-notifications.ts`, `src/pages/notifications.tsx`, `PushPreferences.tsx`) with opt-in controls, iOS 16.4+ Home Screen instructions, and automatic targeting updates when academic preferences change.
+   - Complete the dedicated Admin Notification Centre (`src/pages/admin/notifications.tsx`) with targeting, preview + confirmation, WAT scheduling, history, and delivery attempt/accepted/failed/read telemetry.
 3. Update checkboxes in `IMPLEMENTATION-TRACKER.md` and run `npx tsc --noEmit` + `npm run build` after every milestone.

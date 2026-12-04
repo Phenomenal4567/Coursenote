@@ -21,6 +21,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     file_size,
     editingId,
     audiences: rawAudiences,
+    protected: isProtected,
   } = req.body
 
   if (!title || !course_code || !level || !semester) {
@@ -60,11 +61,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     baseFields.file_size_label = file_size_label
   }
 
+  const protectedFlag = isProtected !== false
+
   if (editingId) {
-    const withTargeting = { ...baseFields, audience: primaryAudience, audiences }
+    const withTargeting = { ...baseFields, audience: primaryAudience, audiences, protected: protectedFlag }
     let { error } = await sb.from('courses').update(withTargeting).eq('id', editingId)
-    // Pre-migration fallback if `audience` / `audiences` columns are not yet applied in Supabase
-    if (error && (error.code === 'PGRST204' || error.message?.includes('audience'))) {
+    // Pre-migration fallback if `audience` / `audiences` / `protected` columns are not yet applied in Supabase
+    if (error && (error.code === 'PGRST204' || /audience|protected/i.test(error.message || ''))) {
       const retry = await sb.from('courses').update(baseFields).eq('id', editingId)
       error = retry.error
     }
@@ -76,9 +79,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: 'PDF file required for new course' })
   }
 
-  const insertWithTargeting = { ...baseFields, audience: primaryAudience, audiences }
+  const insertWithTargeting = { ...baseFields, audience: primaryAudience, audiences, protected: protectedFlag }
   let { error } = await sb.from('courses').insert(insertWithTargeting)
-  if (error && (error.code === 'PGRST204' || error.message?.includes('audience'))) {
+  if (error && (error.code === 'PGRST204' || /audience|protected/i.test(error.message || ''))) {
     const retry = await sb.from('courses').insert(baseFields)
     error = retry.error
   }

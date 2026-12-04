@@ -16,7 +16,8 @@ import DashboardSlot from '../components/dashboard/DashboardSlot'
 
 import { supabaseAdmin, type AgendaItem, type Course } from '../lib/supabase'
 import { brand } from '../lib/brand'
-import { prepareRewardBrowser, type DownloadAccess } from '../lib/download-access'
+import { prepareRewardBrowser } from '../lib/download-access'
+import { formatRemainingDuration, type UnifiedAccessState } from '../lib/campaigns'
 import {
   describeProfile,
   validSelection,
@@ -58,9 +59,9 @@ export default function Home({
 
   const [bookmarks, setBookmarks] = useState<string[]>([])
   const [previewCourse, setPreviewCourse] = useState<Course | null>(null)
-  const [access, setAccess] = useState<DownloadAccess | null>(null)
+  const [access, setAccess] = useState<UnifiedAccessState | null>(null)
   const statusVersion = useRef(0)
-  const isUnlocked = Boolean(access?.expiresAt)
+  const isUnlocked = Boolean(access?.unlocked)
   const [pendingFileId, setPendingFileId] = useState<string | null>(null)
 
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null)
@@ -104,7 +105,7 @@ export default function Home({
     const version = ++statusVersion.current
     const res = await fetch('/api/download/status', { method: 'POST' })
     if (!res.ok) throw new Error('Could not check download access')
-    const current: DownloadAccess = await res.json()
+    const current: UnifiedAccessState = await res.json()
     if (version === statusVersion.current) setAccess(current)
     return current
   }, [])
@@ -158,8 +159,13 @@ export default function Home({
 
   async function handleDownload(id: string) {
     try {
-      const current = access?.expiresAt ? access : await refreshAccess()
-      if (current.expiresAt) await executeDownload(id)
+      const course = courses.find(c => c.id === id)
+      if (course?.protected === false) {
+        await executeDownload(id)
+        return
+      }
+      const current = access?.unlocked ? access : await refreshAccess()
+      if (current.unlocked) await executeDownload(id)
       else setPendingFileId(id)
     } catch {
       showToast('Could not check download access. Please try again.', 'error')
@@ -195,7 +201,7 @@ export default function Home({
     }
   }
 
-  function handleClaim(current: DownloadAccess) {
+  function handleClaim(current: UnifiedAccessState) {
     ++statusVersion.current
     setAccess(current)
     setPendingFileId(null)
@@ -263,18 +269,19 @@ export default function Home({
               </Link>
             </nav>
 
-            {/* Ad-Free Unlock Banner */}
-            {access?.expiresAt && (
+            {/* Ad-Free Unlock Banner (shown only when ads are enabled and a grant is active) */}
+            {access?.adsEnabled && access?.expiresAt && (
               <div className="unlock-banner show" style={{ margin: '0 0 1.25rem' }}>
                 <span>
-                  Ad-free downloads active until{' '}
+                  Unrestricted downloads active · <strong>{formatRemainingDuration(access.expiresAt)}</strong>{' '}
+                  (expires{' '}
                   <time dateTime={access.expiresAt}>
                     {new Date(access.expiresAt).toLocaleString(undefined, {
                       dateStyle: 'medium',
                       timeStyle: 'short',
                     })}
                   </time>
-                  .
+                  ).
                 </span>
               </div>
             )}
@@ -377,7 +384,7 @@ export default function Home({
 
       {pendingFileId && (
         <AdGateModal
-          initialStep={access?.step ?? 'copy'}
+          access={access}
           onClose={() => setPendingFileId(null)}
           onClaim={handleClaim}
         />

@@ -62,6 +62,7 @@ export default function AdminDashboard({
     description: '',
   })
   const [courseAudiences, setCourseAudiences] = useState<Audience[]>([{ university_id: 'lasustech' }])
+  const [courseProtected, setCourseProtected] = useState(true)
 
   // ─── AGENDA STATE ───────────────────────────────────────────────────────────
   const [agendaItems, setAgendaItems] = useState<AgendaItem[]>(initialAgendaItems)
@@ -152,6 +153,7 @@ export default function AdminDashboard({
           file_size,
           editingId,
           audiences: courseAudiences,
+          protected: courseProtected,
         }),
       })
       if (!saveRes.ok) {
@@ -163,6 +165,7 @@ export default function AdminDashboard({
       showMsg(editingId ? 'Course updated successfully!' : 'Course uploaded successfully!')
       setForm({ title: '', course_code: '', level: '100', semester: '1st', description: '' })
       setCourseAudiences([{ university_id: 'lasustech' }])
+      setCourseProtected(true)
       setEditingId(null)
       if (fileRef.current) fileRef.current.value = ''
 
@@ -203,6 +206,7 @@ export default function AdminDashboard({
       description: c.description || '',
     })
     setCourseAudiences(normalizeAudienceGroups(c.audiences, c.audience ?? { university_id: 'lasustech' }))
+    setCourseProtected(c.protected !== false)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -350,6 +354,13 @@ export default function AdminDashboard({
             </p>
           </div>
           <div style={{ display: 'flex', gap: '.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <Link
+              href="/admin/ads"
+              className="btn-secondary"
+              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
+            >
+              <span>📢</span> Advertisements
+            </Link>
             <Link
               href="/admin/academics"
               className="btn-secondary"
@@ -510,6 +521,8 @@ export default function AdminDashboard({
                     onClick={() => {
                       setEditingId(null)
                       setForm({ title: '', course_code: '', level: '100', semester: '1st', description: '' })
+                      setCourseAudiences([{ university_id: 'lasustech' }])
+                      setCourseProtected(true)
                     }}
                   >
                     Cancel Edit
@@ -569,6 +582,16 @@ export default function AdminDashboard({
                   </div>
                   <div className="form-group full">
                     <AudienceGroups value={courseAudiences} onChange={setCourseAudiences} />
+                  </div>
+                  <div className="form-group full">
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '.5rem', fontWeight: 600 }}>
+                      <input
+                        type="checkbox"
+                        checked={courseProtected}
+                        onChange={e => setCourseProtected(e.target.checked)}
+                      />
+                      Require advertisement access before download (uncheck to exempt this file)
+                    </label>
                   </div>
                   <div className="form-group full">
                     <label htmlFor="file">PDF File {editingId ? '(leave blank to keep existing)' : '*'}</label>

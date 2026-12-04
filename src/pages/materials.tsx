@@ -13,7 +13,8 @@ import { readLocalProfile } from '../components/OnboardingWizard'
 
 import { supabaseAdmin, type Course } from '../lib/supabase'
 import { brand } from '../lib/brand'
-import { prepareRewardBrowser, type DownloadAccess } from '../lib/download-access'
+import { prepareRewardBrowser } from '../lib/download-access'
+import { formatRemainingDuration, type UnifiedAccessState } from '../lib/campaigns'
 import {
   describeProfile,
   validSelection,
@@ -63,9 +64,9 @@ export default function MaterialsPage({ initialCourses, catalogue, initialProfil
   const [history, setHistory] = useState<DownloadHistoryEntry[]>([])
   const [previewCourse, setPreviewCourse] = useState<Course | null>(null)
 
-  const [access, setAccess] = useState<DownloadAccess | null>(null)
+  const [access, setAccess] = useState<UnifiedAccessState | null>(null)
   const statusVersion = useRef(0)
-  const isUnlocked = Boolean(access?.expiresAt)
+  const isUnlocked = Boolean(access?.unlocked)
   const [pendingFileId, setPendingFileId] = useState<string | null>(null)
   const [toast, setToast] = useState('')
   const toastTimer = useRef<NodeJS.Timeout | null>(null)
@@ -99,7 +100,7 @@ export default function MaterialsPage({ initialCourses, catalogue, initialProfil
     const version = ++statusVersion.current
     const res = await fetch('/api/download/status', { method: 'POST' })
     if (!res.ok) throw new Error('Could not check download access')
-    const current: DownloadAccess = await res.json()
+    const current: UnifiedAccessState = await res.json()
     if (version === statusVersion.current) setAccess(current)
     return current
   }, [])
@@ -228,8 +229,13 @@ export default function MaterialsPage({ initialCourses, catalogue, initialProfil
 
   async function handleDownload(id: string) {
     try {
-      const current = access?.expiresAt ? access : await refreshAccess()
-      if (current.expiresAt) await executeDownload(id)
+      const targetCourse = courses.find(c => c.id === id)
+      if (targetCourse?.protected === false) {
+        await executeDownload(id)
+        return
+      }
+      const current = access?.unlocked ? access : await refreshAccess()
+      if (current.unlocked) await executeDownload(id)
       else setPendingFileId(id)
     } catch {
       showToast('Could not check download access. Please try again.')
@@ -243,6 +249,7 @@ export default function MaterialsPage({ initialCourses, catalogue, initialProfil
       if (res.status === 403) {
         ++statusVersion.current
         setAccess(null)
+        void refreshAccess().catch(() => {})
         setPendingFileId(fileId)
         return
       }
@@ -265,7 +272,7 @@ export default function MaterialsPage({ initialCourses, catalogue, initialProfil
     }
   }
 
-  function handleClaim(current: DownloadAccess) {
+  function handleClaim(current: UnifiedAccessState) {
     ++statusVersion.current
     setAccess(current)
     setPendingFileId(null)
@@ -309,10 +316,10 @@ export default function MaterialsPage({ initialCourses, catalogue, initialProfil
             </Link>
           </div>
 
-          {access?.expiresAt && (
+          {access?.adsEnabled && access?.expiresAt && (
             <div className="unlock-banner show" style={{ margin: '0 0 1rem' }}>
               <span>
-                Ad-free downloads active until{' '}
+                Ad-free downloads active ({formatRemainingDuration(access.expiresAt)}) until{' '}
                 <time dateTime={access.expiresAt}>
                   {new Date(access.expiresAt).toLocaleString(undefined, {
                     dateStyle: 'medium',
@@ -539,7 +546,7 @@ export default function MaterialsPage({ initialCourses, catalogue, initialProfil
                   <PDFCard
                     key={course.id}
                     course={course}
-                    isUnlocked={isUnlocked}
+                    isUnlocked={isUnlocked || course.protected === false}
                     isBookmarked={bookmarks.includes(course.id)}
                     audienceBadge={targeted ? describeAudienceGroups(groups, catalogue) : null}
                     downloadedAt={tab === 'history' ? historyMap.get(course.id) || null : null}
@@ -588,7 +595,7 @@ export default function MaterialsPage({ initialCourses, catalogue, initialProfil
       {previewCourse && (
         <MaterialPreviewModal
           course={previewCourse}
-          isUnlocked={isUnlocked}
+          isUnlocked={isUnlocked || previewCourse.protected === false}
           isBookmarked={bookmarks.includes(previewCourse.id)}
           onClose={() => setPreviewCourse(null)}
           onDownload={c => {
@@ -601,7 +608,7 @@ export default function MaterialsPage({ initialCourses, catalogue, initialProfil
 
       {pendingFileId && (
         <AdGateModal
-          initialStep={access?.step ?? 'copy'}
+          access={access}
           onClose={() => setPendingFileId(null)}
           onClaim={handleClaim}
         />

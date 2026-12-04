@@ -1,10 +1,10 @@
 # MELNEST Campus — Implementation Tracker
 
-> **Current Status:** Phase 4 Complete — Stopped for Product Owner Review  
+> **Current Status:** Phase 5 Complete — Stopped for Product Owner Review  
 > **Production Database Modified?** No (`0` destructive or unapproved live DDL changes executed)  
 > **Original Green Branding Preserved?** Yes (`public/branding/*` untouched)  
 > **Custom Domain Hardcoded?** No (retaining existing HTTPS deployment URL via environment config)  
-> **Latest Build & Verification:** `npx tsc --noEmit` (0 errors), `npm run build` (0 errors), headless Edge Chromium PWA/SW/offline/responsive/theme & ad-gate tests passed
+> **Latest Build & Verification:** `npx tsc --noEmit` (0 errors), `npm run build` (0 errors), Phase 5 verification suite (14/14 checks passed)
 
 ---
 
@@ -77,19 +77,18 @@
 
 ---
 
-## Phase 5 — Advanced Advertisement Management System
+## Phase 5 — Advanced Advertisement Management System *(COMPLETE)*
 
-- [~] **5.1** Complete campaign database schema & RPCs in `prisma/campus-platform.sql`:
-  - Add missing `campus_ad_summary` analytics RPC (impressions, link clicks, recorded task completions, total grants, active grants, expired grants per campaign).
-  - Add signed flyer upload & serving endpoint (`/api/campus/campaign-image.ts`) with image size/type optimization.
-- [ ] **5.2** Wire server-side campaign access enforcement into `/api/download/request.ts` & `/api/download/status.ts`:
-  - Honor global `ads` enable/disable immediately.
-  - Respect per-material `protected` flag (`false` = free direct download).
-  - Enforce configurable durations (minutes, hours, days, weeks, custom) and `retain_grants` / `grant_cutoff` when ads are re-enabled.
-- [ ] **5.3** Upgrade student Campaign Gate Modal (`AdGateModal.tsx` / `CampaignModal.tsx`):
-  - Render dynamic campaign flyer, text, instructions, ordered tasks (`view`, `visit`, `download`, `copy`, `share` with Web Share API + fallback, custom activity confirmation), and clear remaining access countdown banner.
-  - Explicitly avoid false claims that external actions (e.g., WhatsApp Status posts) are independently verified.
-- [ ] **5.4** Build Admin Campaign Manager & Analytics UI (create, edit, reorder tasks, schedule start/end, pause/resume, archive/delete, target by academic hierarchy, live preview before publish, and honest performance telemetry).
+- [x] **5.1** Completed campaign database schema & RPCs in `prisma/campus-platform.sql` and flyer storage endpoint (`/api/campus/campaign-image.ts`):
+  - Extended `campus_campaigns` (`description`, `external_url`, `audiences`, `paused`, `updated_at`), `campus_ad_progress` (`completed_tasks`), and `campus_ad_events` (`college_id`, `department_id`, `level`).
+  - Added `campus_ad_complete_task` (grants access automatically when all `required: true` tasks finish) and `campus_ad_summary()` analytics RPC (active campaigns, impressions, clicks, recorded task completions, grants issued, active/expired grants, and per-academic-group breakdown).
+  - Created `/api/campus/campaign-image.ts` with admin-authenticated PNG/JPEG/WebP flyer upload (≤ 5 MB, magic-byte verified) and safe path-validated public serving/download.
+- [x] **5.2** Wired server-side campaign access enforcement (`src/lib/campaigns.ts`, `src/lib/campaigns-server.ts`) into `/api/download/request.ts`, `/api/download/status.ts`, `/api/campus/campaign.ts`, and `/api/campus/pair.ts`:
+  - Honors global `ads` enable/disable immediately, per-material `courses.protected` exemption (`save-course.ts` + admin dashboard checkbox), configurable access durations (`30m`–`30d` presets + custom minutes/hours/days/weeks), `retain_grants`/`grant_cutoff` reset controls, HMAC-signed `campus_grant` cookie + cross-device pairing grant sync, and graceful pre-migration fallback.
+- [x] **5.3** Upgraded student Campaign Gate Modal (`src/components/AdGateModal.tsx`), `src/pages/index.tsx`, and `src/pages/materials.tsx`:
+  - Renders dynamic campaign flyer, description, instructions, external link, ordered tasks (`visit`, `view`, `download`, `copy`, `share` with Web Share API + WhatsApp fallback, `custom`), live progress bar, remaining access countdown banner (`formatRemainingDuration`), `previewOnly` mode for admins, and explicit honesty notice on external actions.
+- [x] **5.4** Built Admin Campaign Manager & Analytics Dashboard (`src/pages/admin/ads.tsx`, `src/pages/api/admin/campaigns.ts`, and `/admin/dashboard` navigation link):
+  - Full CRUD, task reordering & compulsory flags, flyer upload, duration presets + custom duration, start/expiry WAT scheduling, multi-group academic targeting (`AudienceGroups`), Pause/Resume/Archive/Delete, Live Student Preview, global enable/disable & grant reset, and honest campaign & academic-group analytics.
 
 ---
 

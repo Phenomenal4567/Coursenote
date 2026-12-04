@@ -204,3 +204,35 @@
 .theme-seg-btn.active{background:var(--accent);color:#fff}
 .more-upcoming-note{font-size:.82rem;color:var(--text3);margin:0}
 .install-steps{padding-left:1.25rem;display:grid;gap:.55rem;color:var(--text2);font-size:.9rem;line-height:1.5}
+
+/* Phase 5: Dynamic Campaign Modal & Admin Advertisement Dashboard */
+.campaign-dialog{max-width:560px;width:min(94vw,560px);max-height:90dvh;overflow-y:auto;padding:1.35rem}
+.campaign-modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem;margin-bottom:.85rem}
+.campaign-flyer-img{width:100%;max-height:240px;object-fit:contain;background:var(--surface2);border:1px solid var(--border);border-radius:12px;margin-bottom:.85rem}
+.campaign-desc{font-size:.94rem;color:var(--text);line-height:1.5;margin-bottom:.5rem}
+.campaign-instructions{font-size:.86rem;color:var(--text2);line-height:1.5;background:var(--surface2);border-left:3px solid var(--accent);padding:.6rem .75rem;border-radius:8px;margin-bottom:.85rem}
+.campaign-progress-wrap{margin-bottom:.9rem}
+.campaign-progress-meta{display:flex;justify-content:space-between;align-items:center;font-size:.82rem;color:var(--text2);margin-bottom:.35rem}
+.campaign-task-list{list-style:none;padding:0;margin:0 0 .9rem;display:grid;gap:.65rem}
+.campaign-task-card{background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:.85rem;display:grid;gap:.5rem}
+.campaign-task-card.done{border-color:color-mix(in srgb,var(--accent) 45%,var(--border));background:color-mix(in srgb,var(--accent) 7%,var(--surface2))}
+.campaign-task-top{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+.campaign-task-desc{font-size:.84rem;color:var(--text2);line-height:1.45;margin:0}
+.campaign-honesty-note{font-size:.78rem;color:var(--text3);line-height:1.45;margin:.5rem 0 0;border-top:1px solid var(--border);padding-top:.65rem}
+
+.ads-admin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.75rem;margin-bottom:1.25rem}
+.ads-stat-card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:.9rem 1rem}
+.ads-stat-label{font-size:.75rem;text-transform:uppercase;letter-spacing:.04em;color:var(--text3);font-weight:700;margin-bottom:.25rem}
+.ads-stat-value{font-size:1.45rem;font-weight:800;color:var(--text);line-height:1.15}
+.ads-stat-sub{font-size:.76rem;color:var(--text3);margin-top:.2rem}
+.ads-preset-row{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.35rem}
+.ads-preset-btn{padding:.35rem .65rem;border-radius:999px;border:1px solid var(--border);background:var(--surface2);color:var(--text2);font-size:.8rem;font-weight:600;cursor:pointer}
+.ads-preset-btn.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.ads-task-editor{background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:.85rem;display:grid;gap:.6rem}
+.ads-task-editor-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+.ads-campaign-item{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1rem;display:grid;gap:.65rem}
+.ads-campaign-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
+.ads-toggle-card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1rem 1.1rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1rem}
+.ads-table{width:100%;border-collapse:collapse;font-size:.86rem}
+.ads-table th,.ads-table td{text-align:left;padding:.55rem .65rem;border-bottom:1px solid var(--border)}
+.ads-table th{color:var(--text3);font-size:.75rem;text-transform:uppercase;letter-spacing:.04em}

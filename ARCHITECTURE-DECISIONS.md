@@ -63,14 +63,16 @@ This document records the core architectural decisions governing the transformat
 
 ## ADR-006: Server-Enforced Advertisement Campaigns & Honest External Task Semantics
 
-- **Status:** Accepted
+- **Status:** Implemented (Phase 5)
 - **Context:** Administrators need flexible multi-campaign ad management with configurable task chains, scheduling, academic targeting, custom access durations (minutes/hours/days/weeks), and global disable/re-enable rules — without relying on client-only `localStorage` flags or making false claims about verifying third-party apps like WhatsApp Status.
 - **Decision:**
-  1. **Unified Server Gate:** `/api/download/request` evaluates eligibility exclusively on the server:
+  1. **Unified Server Gate (`src/lib/campaigns-server.ts`):** `/api/download/request` and `/api/download/status` evaluate eligibility exclusively on the server:
      - If `campus_settings.ads = false` OR `course.protected = false` → issue download token immediately (`mode: 'open'`).
-     - Otherwise, resolve the active campaign matching the student's academic profile (`campus_campaigns`). If the student holds an unexpired `campus_ad_progress` grant (`expires_at > now()` and `granted_at >= grant_cutoff`), issue download token immediately and return `expiresAt` so the student UI displays exact remaining access duration.
-     - When `ads` is re-enabled after being disabled, admins choose whether existing unexpired grants remain valid (`retain_grants = true`) or are invalidated by advancing `grant_cutoff = now()`.
-  2. **Sequential Server-Side Step Progression (`campus_ad_step`):** Each task step (`view`, `visit`, `download`, `copy`, `share`, `confirm`) is recorded sequentially in `campus_ad_progress`. Analytics clearly separate **server-recorded events** (`impression`, `click`, `task` step recorded, `grant` issued, active vs. expired grants) from **unverified external actions** (explicitly labeled as student self-attestation where external APIs such as WhatsApp provide no webhook/verification).
+     - Otherwise, resolve the active non-paused, non-archived, in-schedule campaign matching the student's academic profile (`campus_campaigns`). If the student holds an unexpired `campus_ad_progress` grant or HMAC-signed `campus_grant` cookie (`expires_at > now()` and `granted_at >= grant_cutoff`), issue download token immediately and return `expiresAt` so the student UI displays exact remaining access duration (`formatRemainingDuration`).
+     - When `ads` is re-enabled after being disabled, admins choose whether existing unexpired grants remain valid (`retain_grants = true`) or are invalidated immediately by advancing `grant_cutoff = now()`.
+     - Paired devices (`/api/campus/pair`) automatically snapshot and transfer any valid unexpired `SyncedGrant` onto the newly paired browser without requiring student accounts.
+     - Pre-migration compatibility: if `campus_campaigns`/`campus_settings` are not yet applied in live Supabase (`PGRST205`), the gate gracefully falls back to the existing `status_share_rewards` flow without breaking production downloads.
+  2. **Task-ID Server-Side Progression (`campus_ad_complete_task`) & Analytics (`campus_ad_summary`):** Each task (`visit`, `view`, `download`, `copy`, `share` with Web Share API + WhatsApp fallback, `custom`) is recorded by `taskId` in `campus_ad_progress.completed_tasks`, automatically granting access for `duration_minutes` once all `required: true` tasks finish. Analytics clearly separate **anonymous devices** from verified individuals and **server-recorded browser actions** from unverified external platforms.
 
 ---
 

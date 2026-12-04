@@ -25,6 +25,7 @@ export type Course = {
   audience?: Record<string, string> | null
   audiences?: Record<string, string>[] | null
   academic_course_id?: string | null
+  protected?: boolean
   created_at: string
   updated_at: string
 }
