@@ -1,10 +1,10 @@
 # MELNEST Campus — Implementation Tracker
 
-> **Current Status:** Phase 7 Complete — Stopped for Product Owner Review  
+> **Current Status:** Phase 8 Complete — Stopped for Product Owner Review  
 > **Production Database Modified?** No (`0` destructive or unapproved live DDL changes executed)  
 > **Original Green Branding Preserved?** Yes (`public/branding/*` untouched)  
 > **Custom Domain Hardcoded?** No (retaining existing HTTPS deployment URL via environment config)  
-> **Latest Build & Verification:** `npx tsc --noEmit` (0 errors), `npm run build` (0 errors), Phase 7 verification suite (12/12 checks passed)
+> **Latest Build & Verification:** `npx tsc --noEmit` (0 errors), `npm run build` (0 errors), Phase 8 integration & regression suite (10/10 checks passed, 807 ms for 6 parallel admin endpoints)
 
 ---
 
@@ -115,16 +115,16 @@
 
 ---
 
-## Phase 8 — Complete Administrative Dashboard, Multi-University & Optimization
+## Phase 8 — Complete Administrative Dashboard, Multi-University & Optimization *(COMPLETE)*
 
-- [ ] **8.1** Build unified MELNEST Campus Administrative Dashboard (`src/pages/admin/dashboard.tsx` + navigation across admin modules):
-  - **Overview:** Active anonymous devices (explicitly labeled as anonymous browser/device profiles, not verified individuals), device distribution by academic group, total materials, downloads, published announcements, active campaigns, task completions, active grants, pending requests, discussions, active polls, push subscriptions, and dispatch stats.
-  - **Academic Structure Manager:** Full CRUD for Universities, Colleges, Departments, Programmes, Levels, Semesters, and Courses with foreign-key deletion protection.
-  - **Content & Engagement Managers:** Multi-upload/featured/scheduled Materials manager, Agenda manager, Campaign manager, Notification Centre, Help & Requests desk, Student Voice moderation & Polls manager.
-  - **Platform Settings & Audit Logs:** Branding info, feature availability toggles, ad/notification/Student Voice settings, upload limits, default academic settings, contact info, Maintenance Mode toggle, and searchable `campus_audit` log table.
-- [ ] **8.2** Security & Low-End Mobile Optimization:
-  - Upgrade `verifyAdminPassword` in `src/lib/auth.ts` to timing-safe comparison + bcrypt hash support.
-  - Verify RLS policies, CSRF Origin checks, `nosniff`/CSP attachment headers, database indexes, query pagination, and bundle sizes for low-end Android devices and slow connections.
+- [x] **8.1** Built unified MELNEST Campus Administrative Control Plane (`src/components/AdminShell.tsx`, `CampusLayout.tsx`, `src/pages/admin/overview.tsx`, `devices.tsx`, `storage.tsx`, `audit.tsx`, `settings.tsx`, `dashboard.tsx`, and `/api/admin/{overview,devices,storage,audit,settings,bulk-courses}.ts`):
+  - **Overview & Analytics (`/admin/overview`):** Real live metrics across Anonymous Profiles & Devices (DAU/WAU/MAU, college/level bar charts, opt-in PWA installs, push subscriptions), Academic Resources, Communication & Student Engagement, and Advertisements with `7d`/`30d`/`90d`/`All` filters and honest anonymous-device disclosures.
+  - **Unified Navigation (`AdminShell`):** Consistent responsive purple desktop sidebar + mobile drawer with live unread request & pending moderation badges across all admin pages.
+  - **Centralized Settings, 11 Live Feature Toggles & Maintenance Mode (`/admin/settings`, `platform-settings.ts`, `MaintenanceGate.tsx`, `/api/campus/status`):** Backend + UI enforced feature toggles and Maintenance Mode (with `private, no-store` headers and admin bypass) requiring zero redeployments.
+  - **Devices, Storage, Audit & Bulk Tools:** Anonymous device monitor with session restrict/restore (`/admin/devices`), bucket storage breakdown + verified orphan detector/cleaner (`/admin/storage`), searchable/filterable CSV-exportable Audit Logs (`/admin/audit`), and course search/filter/bulk actions/CSV export (`/admin/dashboard` + `/api/admin/bulk-courses`).
+- [x] **8.2** Security Hardening & Low-End Mobile Performance Optimization:
+  - Upgraded `src/lib/auth.ts` (`verifyAdminPassword` timing-safe SHA-256 + bcrypt hash support, RBAC role & permission architecture across 5 admin roles) and hardened `login.ts` / `logout.ts` with Origin CSRF checks, `no-store` headers, and credential-free audit logging.
+  - Added DB performance indexes in `prisma/campus-platform.sql`, compressed `public/easeflow-flyer.jpg` from **1,975.6 KB → 215.2 KB** (-89.1%), and eliminated a 59.4 kB client `_app` bundle leak (dropping `_app` from **144 kB → 84.6 kB**).
 
 ---
 

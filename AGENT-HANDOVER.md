@@ -1,9 +1,9 @@
 # MELNEST Campus — Agent & Engineer Handover Guide
 
-> **Last Updated:** Phase 7 Completion (Student Voice, Anonymous Polls & Help & Requests)  
+> **Last Updated:** Phase 8 Completion (Administrative Dashboard, Platform Controls & Performance Optimization)  
 > **Active Workspace:** `c:\Users\Phenomenal\Desktop\CourseNote`  
-> **Build & Test Status:** `npx tsc --noEmit` (0 errors) · `npm run build` (0 errors) · Phase 7 verification suite (12/12 checks passed)  
-> **Next Approved Action:** Wait for Product Owner review of Phase 7 before starting **Phase 8 (Complete Administrative Dashboard, Multi-University & Optimization)**
+> **Build & Test Status:** `npx tsc --noEmit` (0 errors) · `npm run build` (0 errors) · Phase 8 integration & regression suite (10/10 checks passed)  
+> **Next Approved Action:** Wait for Product Owner review of Phase 8 before **Phase 9 (Final Verification, Migration Execution & Production Launch)**
 
 ---
 
@@ -77,11 +77,9 @@ When executing database updates in Phase 3+, apply migrations in this exact non-
 
 ---
 
-## 5. How to Resume at Phase 8 After Owner Approval
+## 5. How to Resume at Phase 9 (Final Verification & Production Readiness) After Owner Approval
 
 1. Read `MELNEST-CAMPUS-MASTER-PLAN.md`, `ARCHITECTURE-DECISIONS.md`, and `IMPLEMENTATION-TRACKER.md`.
-2. Start **Phase 8 (Complete Administrative Dashboard, Multi-University & Optimization)**:
-   - Unify the MELNEST Campus Administrative Overview (platform metrics, academic distribution, audit log viewer, Maintenance Mode, global settings) across all admin modules.
-   - Upgrade `verifyAdminPassword` in `src/lib/auth.ts` to timing-safe comparison + optional bcrypt hash support.
-   - Audit RLS policies, CSRF Origin checks, headers, query pagination, and low-end mobile performance.
-3. Update checkboxes in `IMPLEMENTATION-TRACKER.md` and run `npx tsc --noEmit` + `npm run build` after every milestone.
+2. When approved by the Product Owner:
+   - Execute full Phase 9 pre-launch checklist (cross-viewport responsive & dark/light verification, SQL migration execution in exact order `campus-academics.sql` → `campus-notifications.sql` → `campus-platform.sql`, VAPID environment variable configuration, and production deployment verification).
+   - Provide the final production handover & future custom-domain (`campus.melnest.com.ng`) cutover guide.

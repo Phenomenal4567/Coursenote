@@ -245,7 +245,23 @@ $$;
 alter table public.campus_settings
   add column if not exists reactions boolean not null default true,
   add column if not exists max_message_length integer not null default 1800,
-  add column if not exists voice_schedule jsonb not null default '{}'::jsonb;
+  add column if not exists voice_schedule jsonb not null default '{}'::jsonb,
+  add column if not exists display_name text not null default 'MELNEST Campus',
+  add column if not exists platform_description text not null default 'Everything campus. One place.',
+  add column if not exists default_university text not null default 'lasustech',
+  add column if not exists maintenance_message text not null default 'MELNEST Campus is undergoing scheduled maintenance. Please check back shortly.',
+  add column if not exists maintenance_reopens_at timestamptz,
+  add column if not exists feature_flags jsonb not null default '{"materials":true,"ads":true,"agenda":true,"notifications":true,"helpRequests":true,"discussions":true,"polls":true,"reactions":true,"replies":true,"bookmarks":true,"downloadHistory":true}'::jsonb,
+  add column if not exists help_auto_reply text not null default '',
+  add column if not exists agenda_auto_notify boolean not null default true;
+
+-- Track anonymous device activity & opt-in PWA installation status (no invasive fingerprinting)
+alter table public.campus_profiles
+  add column if not exists last_active_at timestamptz not null default now(),
+  add column if not exists pwa_installed boolean not null default false;
+create index if not exists campus_profiles_activity on public.campus_profiles(last_active_at desc);
+create index if not exists courses_created_idx on public.courses(created_at desc);
+create index if not exists campus_votes_created_idx on public.campus_votes(created_at desc);
 
 create table if not exists public.campus_requests (
   id uuid primary key default gen_random_uuid(),
@@ -436,8 +452,15 @@ create table if not exists public.campus_audit (
   entity text not null,
   operation text not null,
   record_id text,
+  actor text not null default 'primary-admin',
+  detail jsonb not null default '{}'::jsonb,
   created_at timestamptz default now()
 );
+alter table public.campus_audit
+  add column if not exists actor text not null default 'primary-admin',
+  add column if not exists detail jsonb not null default '{}'::jsonb;
+create index if not exists campus_audit_created_idx on public.campus_audit(created_at desc);
+create index if not exists campus_audit_entity_idx on public.campus_audit(entity, created_at desc);
 
 create or replace function public.campus_audit_change() returns trigger
 language plpgsql set search_path = public, pg_temp as $$

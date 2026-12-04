@@ -4,6 +4,7 @@ import '../styles/globals.css'
 import '../styles/campus.css'
 import { useEffect } from 'react'
 import PwaManager from '../components/PwaManager'
+import MaintenanceGate from '../components/MaintenanceGate'
 
 export default function App({ Component, pageProps }: AppProps) {
   useEffect(() => {
@@ -27,7 +28,9 @@ export default function App({ Component, pageProps }: AppProps) {
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
       </Head>
       <PwaManager />
-      <Component {...pageProps} />
+      <MaintenanceGate>
+        <Component {...pageProps} />
+      </MaintenanceGate>
     </>
   )
 }

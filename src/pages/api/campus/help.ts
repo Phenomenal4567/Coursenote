@@ -4,6 +4,7 @@ import { requestCategories, requestStates } from '../../../lib/campus-content'
 import { verifyAdminToken } from '../../../lib/auth'
 import { supabaseAdmin } from '../../../lib/supabase'
 import { logAdminAudit, notifyDevice } from '../../../lib/push-notifications'
+import { enforceStudentFeature } from '../../../lib/platform-settings'
 
 const MISSING_CODES = new Set(['PGRST202', 'PGRST205', '42883', '42P01'])
 
@@ -20,6 +21,8 @@ export default campusRoute(['GET', 'POST', 'DELETE'], async (req, res) => {
   const staff = req.query.admin === '1'
   if (staff) {
     expectValue(verifyAdminToken(req.cookies.admin_token || ''), 'Admin sign-in required.', 401)
+  } else if (!(await enforceStudentFeature(res, 'helpRequests', false))) {
+    return
   }
 
   const studentCols = 'id,reference,subject,category,status,student_unread,created_at,updated_at'

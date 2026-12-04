@@ -157,9 +157,22 @@ export async function estimatePushAudience(
   }
 }
 
-export async function logAdminAudit(action: string, target: string | null, detail: Record<string, unknown> = {}) {
+export async function logAdminAudit(
+  action: string,
+  target: string | null,
+  detail: Record<string, unknown> = {},
+  actor = 'primary-admin'
+) {
   try {
-    await supabaseAdmin().from('campus_audit').insert({ action, target, detail })
+    const [entity, ...rest] = action.split('.')
+    const operation = rest.join('.') || action
+    await supabaseAdmin().from('campus_audit').insert({
+      entity: entity || 'platform',
+      operation,
+      record_id: target,
+      actor,
+      detail,
+    })
   } catch {
     /* Non-blocking audit write so pre-migration environments continue smoothly. */
   }

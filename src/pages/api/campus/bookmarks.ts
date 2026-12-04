@@ -1,11 +1,13 @@
 import { isMissingRelationError } from '../../../lib/academics-server'
 import { campusRoute, expectValue } from '../../../lib/campus-api'
 import { campusDevice } from '../../../lib/campus-session'
+import { enforceStudentFeature } from '../../../lib/platform-settings'
 import { supabaseAdmin } from '../../../lib/supabase'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export default campusRoute(['GET', 'POST'], async (req, res) => {
+  if (!(await enforceStudentFeature(res, 'bookmarks'))) return
   const device = campusDevice(req, res)
   const sb = supabaseAdmin()
 

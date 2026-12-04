@@ -4,10 +4,12 @@ import { pushChannel, pushEndpoint, vapidDetails } from '../../../lib/push-notif
 import { supabaseAdmin } from '../../../lib/supabase'
 import { rateLimit } from '../../../lib/rateLimit'
 import { downloadIp } from '../../../lib/download-access'
+import { enforceStudentFeature } from '../../../lib/platform-settings'
 
 const MISSING_CODES = new Set(['PGRST205', '42P01'])
 
 export default campusRoute(['GET', 'POST', 'PATCH', 'DELETE'], async (req, res) => {
+  if (!(await enforceStudentFeature(res, 'notifications'))) return
   const device = campusDevice(req, res)
   const channel = pushChannel()
   const vapid = vapidDetails()

@@ -1,7 +1,7 @@
 import Head from 'next/head'
-import Link from 'next/link'
 import Navbar from './Navbar'
 import Footer from './Footer'
+import AdminShell from './AdminShell'
 import { brand } from '../lib/brand'
 import type { ReactNode } from 'react'
 
@@ -14,6 +14,10 @@ export default function CampusLayout({
   children: ReactNode
   admin?: boolean
 }) {
+  if (admin) {
+    return <AdminShell title={title}>{children}</AdminShell>
+  }
+
   return (
     <>
       <Head>
@@ -21,7 +25,6 @@ export default function CampusLayout({
       </Head>
       <Navbar />
       <main className="campus-main">
-        {admin && <Link href="/admin/dashboard">{brand.name} administration</Link>}
         <h1>{title}</h1>
         {children}
       </main>

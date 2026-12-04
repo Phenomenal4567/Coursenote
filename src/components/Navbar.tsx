@@ -4,6 +4,7 @@ import { useRouter } from 'next/router'
 import BrandMark from './BrandMark'
 import { brand } from '../lib/brand'
 import { CAMPUS_FEATURES } from '../lib/features'
+import { usePlatformStatus } from './MaintenanceGate'
 
 interface NavItem {
   label: string
@@ -72,8 +73,17 @@ function Icon({ path }: { path: string }) {
 
 export default function Navbar() {
   const { pathname } = useRouter()
+  const platform = usePlatformStatus()
   const [theme, setTheme] = useState('light')
   const [unreadCount, setUnreadCount] = useState(0)
+
+  const visiblePages = pages.filter(p => {
+    if (p.href === '/materials') return platform.features.materials
+    if (p.href === '/agenda') return platform.features.agenda
+    if (p.href === '/voice') return platform.features.discussions || platform.features.polls
+    return true
+  })
+  const showBell = CAMPUS_FEATURES.notifications && platform.features.notifications
 
   useEffect(() => {
     const current = () => setTheme(document.documentElement.dataset.theme || 'light')
@@ -136,7 +146,7 @@ export default function Navbar() {
         </Link>
 
         <nav className="campus-nav" aria-label="Campus navigation">
-          {pages.map(page => {
+          {visiblePages.map(page => {
             const active = page.match ? page.match(pathname) : pathname === page.href
             return (
               <Link href={page.href} key={page.href} aria-current={active ? 'page' : undefined}>
@@ -148,7 +158,7 @@ export default function Navbar() {
         </nav>
 
         <div className="campus-tools">
-          {CAMPUS_FEATURES.notifications && (
+          {showBell && (
             <Link
               href="/notifications"
               className="campus-tool nav-bell-wrap"

@@ -74,6 +74,10 @@ export default function AdminDashboard({
   })
   const [courseAudiences, setCourseAudiences] = useState<Audience[]>([{ university_id: 'lasustech' }])
   const [courseProtected, setCourseProtected] = useState(true)
+  const [courseSearch, setCourseSearch] = useState('')
+  const [courseLevelFilter, setCourseLevelFilter] = useState('')
+  const [selectedCourseIds, setSelectedCourseIds] = useState<string[]>([])
+  const [bulkBusy, setBulkBusy] = useState(false)
 
   // ─── AGENDA STATE ───────────────────────────────────────────────────────────
   const [agendaItems, setAgendaItems] = useState<AgendaItem[]>(initialAgendaItems)
@@ -212,9 +216,42 @@ export default function AdminDashboard({
       if (!res.ok) throw new Error((await res.json()).error)
       showMsg('Course deleted.')
       setCourses(c => c.filter(x => x.id !== id))
+      setSelectedCourseIds(prev => prev.filter(x => x !== id))
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Delete failed'
       showMsg(message, 'error')
+    }
+  }
+
+  async function runBulkCourses(action: 'protect' | 'exempt' | 'archive' | 'publish' | 'delete') {
+    if (!selectedCourseIds.length) return
+    if (
+      action === 'delete' &&
+      !confirm(`Permanently delete ${selectedCourseIds.length} selected course material(s) and their PDF files?`)
+    ) {
+      return
+    }
+    if (action === 'archive' && !confirm(`Archive ${selectedCourseIds.length} selected material(s)?`)) return
+    setBulkBusy(true)
+    try {
+      const res = await fetch('/api/admin/bulk-courses', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, ids: selectedCourseIds }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Bulk action failed')
+      if (action === 'delete') {
+        setCourses(prev => prev.filter(c => !selectedCourseIds.includes(c.id)))
+      }
+      setSelectedCourseIds([])
+      showMsg(`Bulk "${action}" applied to ${data.count} course(s).`)
+      if (action !== 'delete') router.replace(router.asPath)
+    } catch (err: unknown) {
+      showMsg(err instanceof Error ? err.message : 'Bulk action failed', 'error')
+    } finally {
+      setBulkBusy(false)
     }
   }
 
@@ -488,6 +525,13 @@ export default function AdminDashboard({
           </div>
           <div style={{ display: 'flex', gap: '.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
             <Link
+              href="/admin/overview"
+              className="btn-secondary"
+              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
+            >
+              <span>📊</span> Overview
+            </Link>
+            <Link
               href="/admin/help"
               className="btn-secondary"
               style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
@@ -520,7 +564,35 @@ export default function AdminDashboard({
               className="btn-secondary"
               style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
             >
-              <span>🎓</span> Academic Structure
+              <span>🎓</span> Academics
+            </Link>
+            <Link
+              href="/admin/devices"
+              className="btn-secondary"
+              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
+            >
+              <span>📱</span> Devices
+            </Link>
+            <Link
+              href="/admin/storage"
+              className="btn-secondary"
+              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
+            >
+              <span>💾</span> Storage
+            </Link>
+            <Link
+              href="/admin/audit"
+              className="btn-secondary"
+              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
+            >
+              <span>🧾</span> Audit
+            </Link>
+            <Link
+              href="/admin/settings"
+              className="btn-secondary"
+              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
+            >
+              <span>⚙️</span> Settings
             </Link>
             <Link
               href="/agenda"
@@ -764,62 +836,164 @@ export default function AdminDashboard({
 
             {/* Courses Table */}
             <div className="admin-card">
-              <h2>📋 All Courses ({courses.length})</h2>
-              <div style={{ overflowX: 'auto' }}>
-                <table className="admin-table courses-table">
-
-                  <thead>
-                    <tr>
-                      <th>Course</th>
-                      <th>Code</th>
-                      <th>Level</th>
-                      <th>Sem</th>
-                      <th>Size</th>
-                      <th>Downloads</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {courses.map(c => (
-                      <tr key={c.id}>
-                        <td style={{ color: 'var(--text)', fontWeight: 500, maxWidth: 220 }}>
-                          {c.title}
-                          {(() => {
-                            const d = (Date.now() - new Date(c.created_at).getTime()) / 86400000
-                            return d <= 7 ? (
-                              <span className="badge badge-new" style={{ marginLeft: '.5rem' }}>
-                                New
-                              </span>
-                            ) : null
-                          })()}
-                        </td>
-                        <td style={{ fontFamily: 'monospace', fontSize: '.8rem', color: 'var(--accent3)' }}>
-                          {c.course_code}
-                        </td>
-                        <td>{c.level}L</td>
-                        <td>{c.semester}</td>
-                        <td>{c.file_size_label || '—'}</td>
-                        <td style={{ color: 'var(--accent2)', fontWeight: 600 }}>{c.download_count}</td>
-                        <td>
-                          <div style={{ display: 'flex', gap: '.4rem' }}>
-                            <button className="btn-edit" onClick={() => startEdit(c)}>
-                              Edit
-                            </button>
-                            <button className="btn-danger" onClick={() => handleDelete(c.id, c.title)}>
-                              Delete
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {courses.length === 0 && (
-                  <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text3)', fontSize: '.85rem' }}>
-                    No courses yet. Upload your first PDF above.
-                  </div>
-                )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '.6rem', marginBottom: '.85rem' }}>
+                <h2 style={{ margin: 0 }}>📋 All Courses ({courses.length})</h2>
+                <a
+                  href="/api/admin/bulk-courses?export=csv"
+                  className="btn-secondary"
+                  style={{ width: 'auto', padding: '.4rem .85rem', fontSize: '.8rem', textDecoration: 'none' }}
+                >
+                  ⬇ Export CSV
+                </a>
               </div>
+
+              {/* Search, Level Filter & Bulk Action Controls */}
+              <div style={{ display: 'flex', gap: '.55rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '.85rem' }}>
+                <input
+                  type="search"
+                  placeholder="Search by title or course code…"
+                  value={courseSearch}
+                  onChange={e => setCourseSearch(e.target.value)}
+                  style={{ flex: '1 1 200px' }}
+                  aria-label="Search uploaded courses"
+                />
+                <select
+                  value={courseLevelFilter}
+                  onChange={e => setCourseLevelFilter(e.target.value)}
+                  aria-label="Filter uploaded courses by level"
+                  style={{ width: 'auto' }}
+                >
+                  <option value="">All Levels</option>
+                  {['100', '200', '300', '400', '500'].map(lv => (
+                    <option key={lv} value={lv}>{lv} Level</option>
+                  ))}
+                </select>
+              </div>
+
+              {selectedCourseIds.length > 0 && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '.5rem',
+                    flexWrap: 'wrap',
+                    padding: '.65rem .85rem',
+                    borderRadius: '10px',
+                    background: 'color-mix(in srgb, var(--accent) 10%, var(--surface2))',
+                    border: '1px solid var(--border)',
+                    marginBottom: '.85rem',
+                    fontSize: '.82rem',
+                  }}
+                >
+                  <strong>{selectedCourseIds.length} selected:</strong>
+                  <button type="button" className="btn-secondary" style={{ width: 'auto', padding: '.3rem .65rem', fontSize: '.76rem' }} disabled={bulkBusy} onClick={() => void runBulkCourses('exempt')}>
+                    Exempt from Ads
+                  </button>
+                  <button type="button" className="btn-secondary" style={{ width: 'auto', padding: '.3rem .65rem', fontSize: '.76rem' }} disabled={bulkBusy} onClick={() => void runBulkCourses('protect')}>
+                    Require Ads
+                  </button>
+                  <button type="button" className="btn-secondary" style={{ width: 'auto', padding: '.3rem .65rem', fontSize: '.76rem' }} disabled={bulkBusy} onClick={() => void runBulkCourses('archive')}>
+                    Archive
+                  </button>
+                  <button type="button" className="btn-danger" disabled={bulkBusy} onClick={() => void runBulkCourses('delete')}>
+                    Delete Selected
+                  </button>
+                  <button type="button" className="btn-secondary" style={{ width: 'auto', padding: '.3rem .65rem', fontSize: '.76rem' }} onClick={() => setSelectedCourseIds([])}>
+                    Clear
+                  </button>
+                </div>
+              )}
+
+              {(() => {
+                const qLower = courseSearch.trim().toLowerCase()
+                const visibleCourses = courses.filter(c => {
+                  if (courseLevelFilter && c.level !== courseLevelFilter) return false
+                  if (qLower && !`${c.title} ${c.course_code}`.toLowerCase().includes(qLower)) return false
+                  return true
+                })
+                const allSelected = visibleCourses.length > 0 && visibleCourses.every(c => selectedCourseIds.includes(c.id))
+                return (
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="admin-table courses-table">
+                      <thead>
+                        <tr>
+                          <th style={{ width: 32 }}>
+                            <input
+                              type="checkbox"
+                              aria-label="Select all visible courses"
+                              checked={allSelected}
+                              onChange={e =>
+                                setSelectedCourseIds(e.target.checked ? visibleCourses.map(c => c.id) : [])
+                              }
+                            />
+                          </th>
+                          <th>Course</th>
+                          <th>Code</th>
+                          <th>Level</th>
+                          <th>Sem</th>
+                          <th>Size</th>
+                          <th>Downloads</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleCourses.map(c => (
+                          <tr key={c.id}>
+                            <td>
+                              <input
+                                type="checkbox"
+                                aria-label={`Select ${c.title}`}
+                                checked={selectedCourseIds.includes(c.id)}
+                                onChange={e =>
+                                  setSelectedCourseIds(prev =>
+                                    e.target.checked ? [...prev, c.id] : prev.filter(x => x !== c.id)
+                                  )
+                                }
+                              />
+                            </td>
+                            <td style={{ color: 'var(--text)', fontWeight: 500, maxWidth: 220 }}>
+                              {c.title}
+                              {c.protected === false && (
+                                <span className="dash-uni-badge" style={{ marginLeft: '.45rem' }}>Ad-Free</span>
+                              )}
+                              {(() => {
+                                const d = (Date.now() - new Date(c.created_at).getTime()) / 86400000
+                                return d <= 7 ? (
+                                  <span className="badge badge-new" style={{ marginLeft: '.5rem' }}>
+                                    New
+                                  </span>
+                                ) : null
+                              })()}
+                            </td>
+                            <td style={{ fontFamily: 'monospace', fontSize: '.8rem', color: 'var(--accent3)' }}>
+                              {c.course_code}
+                            </td>
+                            <td>{c.level}L</td>
+                            <td>{c.semester}</td>
+                            <td>{c.file_size_label || '—'}</td>
+                            <td style={{ color: 'var(--accent2)', fontWeight: 600 }}>{c.download_count}</td>
+                            <td>
+                              <div style={{ display: 'flex', gap: '.4rem' }}>
+                                <button className="btn-edit" onClick={() => startEdit(c)}>
+                                  Edit
+                                </button>
+                                <button className="btn-danger" onClick={() => handleDelete(c.id, c.title)}>
+                                  Delete
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {visibleCourses.length === 0 && (
+                      <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text3)', fontSize: '.85rem' }}>
+                        No courses match the current filter.
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
             </div>
           </>
         )}
