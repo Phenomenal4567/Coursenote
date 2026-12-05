@@ -12,7 +12,7 @@ export const AGENDA_CATEGORIES = [
 
 export type AgendaCategory = (typeof AGENDA_CATEGORIES)[number]
 
-export const NOTICE_PRIORITIES = ['normal', 'important', 'urgent'] as const
+export const NOTICE_PRIORITIES = ['low', 'normal', 'important', 'urgent'] as const
 export type NoticePriority = (typeof NOTICE_PRIORITIES)[number]
 
 export const noticeTypes = [

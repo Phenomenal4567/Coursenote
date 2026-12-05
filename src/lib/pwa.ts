@@ -26,6 +26,20 @@ let state: PwaState = {
 
 const listeners = new Set<Listener>()
 let initialized = false
+let registration: Promise<ServiceWorkerRegistration> | undefined
+
+export async function campusWorker() {
+  registration ||= navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
+    .catch(error => { registration = undefined; throw error })
+  await registration
+  // Registration failures surface in Settings. Activation can stall if browser storage is unavailable.
+  let timeout: number | undefined
+  try {
+    return await Promise.race([navigator.serviceWorker.ready, new Promise<never>((_, reject) => {
+      timeout = window.setTimeout(() => reject(new Error('Worker activation timed out.')), 15000)
+    })])
+  } finally { window.clearTimeout(timeout) }
+}
 
 function emit() {
   listeners.forEach(fn => fn())
@@ -87,16 +101,17 @@ export function initPwa(): void {
   })
 
   if ('serviceWorker' in navigator && (window.isSecureContext || window.location.hostname === 'localhost')) {
+    const hadController = !!navigator.serviceWorker.controller
     let refreshing = false
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (refreshing) return
+      if (!hadController || refreshing) return
       refreshing = true
       window.location.reload()
     })
 
-    navigator.serviceWorker
-      .register('/sw.js', { scope: '/' })
+    campusWorker()
       .then(reg => {
+        void import('./push-client').then(m => m.reconcilePush()).catch(() => {})
         if (reg.waiting && navigator.serviceWorker.controller) {
           waitingWorker = reg.waiting
           updateState({ updateAvailable: true })

@@ -3,7 +3,7 @@
 // - Never caches /api/*, /admin/*, private responses, or ad-gated downloads.
 // - Automatically cleans old/legacy caches on activation and supports Phase 6 Web Push.
 
-const CACHE = 'melnest-campus-shell-v2'
+const CACHE = 'melnest-campus-shell-v3'
 const MAX_DYNAMIC_ENTRIES = 80
 const SHELL = [
   '/offline.html',
@@ -20,7 +20,7 @@ self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE).then(cache =>
       Promise.allSettled(SHELL.map(asset => cache.add(new Request(asset, { cache: 'reload' }))))
-    )
+    ).catch(() => {})
   )
 })
 
@@ -33,8 +33,8 @@ self.addEventListener('message', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     (async () => {
-      const keys = await caches.keys()
-      await Promise.all(keys.filter(key => key !== CACHE).map(key => caches.delete(key)))
+      const keys = await caches.keys().catch(() => [])
+      await Promise.allSettled(keys.filter(key => key.startsWith('melnest-campus-shell-') && key !== CACHE).map(key => caches.delete(key)))
       await self.clients.claim()
     })()
   )
@@ -108,7 +108,7 @@ self.addEventListener('fetch', event => {
 function studentPath(value) {
   try {
     const url = new URL(value || '/notifications', self.location.origin)
-    return url.origin === self.location.origin && !/^\/(?:api|admin)(?:\/|$)/.test(url.pathname)
+    return url.origin === self.location.origin && !url.pathname.startsWith('//') && !/^\/(?:api|admin)(?:\/|$)/.test(url.pathname)
       ? url.pathname + url.search + url.hash
       : '/notifications'
   } catch {
@@ -123,17 +123,22 @@ self.addEventListener('push', event => {
   } catch {
     /* Non-JSON push payloads fallback gracefully. */
   }
+  const notice = data.notification || data
+  const meta = data.notification?.data || data
+  const text = (value, fallback) => typeof value === 'string' && value.trim() ? value : fallback
   event.waitUntil(
     (async () => {
-      await self.registration.showNotification(data.title || 'MELNEST Campus', {
-        body: data.body || 'Open MELNEST Campus for your latest update.',
-        tag: data.id || 'melnest-campus-update',
-        icon: data.icon?.startsWith('/branding/campus/') ? data.icon : '/branding/campus/icon-192.png',
+      await self.registration.showNotification(text(notice.title, 'MELNEST Campus'), {
+        body: text(notice.body, 'Open MELNEST Campus for your latest update.'),
+        tag: text(meta.id, undefined),
+        icon: notice.icon === '/branding/campus/icon-512.png' ? notice.icon : '/branding/campus/icon-192.png',
         badge: '/branding/campus/badge-72.png',
+        image: notice.image === '/branding/campus/social.png' ? notice.image : undefined,
         requireInteraction: data.priority === 'urgent',
-        data: { path: studentPath(data.path), id: data.id },
+        data: { path: studentPath(meta.path || notice.navigate), id: meta.id, category: meta.category, receipt: meta.receipt },
       })
       const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      if (meta.id) await signal(meta.id, 'shown', meta.receipt)
       tabs.forEach(tab => tab.postMessage({ type: 'CAMPUS_INBOX_CHANGED' }))
       if ('setAppBadge' in self.navigator) {
         try {
@@ -147,6 +152,25 @@ self.addEventListener('push', event => {
   )
 })
 
+async function signal(id, signal, receipt) {
+  await fetch(receipt ? '/api/campus/push-receipt' : '/api/campus/inbox', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, signal, ...receipt }),
+  }).catch(() => {})
+}
+
+self.addEventListener('pushsubscriptionchange', event => {
+  event.waitUntil((async () => {
+    if (!event.oldSubscription || self.Notification.permission !== 'granted') return
+    const sub = event.newSubscription || await self.registration.pushManager.subscribe(event.oldSubscription.options)
+    const result = await fetch('/api/campus/push', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...sub.toJSON(), previousEndpoint: event.oldSubscription.endpoint }),
+    })
+    if (!result.ok) throw new Error('Subscription renewal requires foreground synchronization.')
+  })())
+})
+
 self.addEventListener('notificationclick', event => {
   event.notification.close()
   const destination = new URL(studentPath(event.notification.data?.path), self.location.origin)
@@ -155,13 +179,14 @@ self.addEventListener('notificationclick', event => {
       const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       const open = tabs.find(tab => tab.url === destination.href)
       if (open) await open.focus()
-      else await self.clients.openWindow(destination.href)
+      else {
+        const tab = tabs.find(client => new URL(client.url).origin === self.location.origin && !new URL(client.url).pathname.startsWith('/admin'))
+        const moved = tab && await tab.navigate(destination.href).catch(() => null)
+        if (moved) await moved.focus()
+        else await self.clients.openWindow(destination.href)
+      }
       if (event.notification.data?.id) {
-        await fetch('/api/campus/inbox', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: event.notification.data.id }),
-        }).catch(() => {})
+        await signal(event.notification.data.id, 'clicked', event.notification.data.receipt)
       }
     })()
   )

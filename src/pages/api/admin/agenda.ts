@@ -99,23 +99,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       row.notification_revision = (current?.notification_revision || 0) + 1
     }
 
-    let saveQuery = id
-      ? current?.notification_revision !== undefined
-        ? sb.from('agenda_items').update(row).eq('id', id).eq('notification_revision', current.notification_revision)
-        : sb.from('agenda_items').update(row).eq('id', id)
-      : sb.from('agenda_items').insert(row)
-
-    let saved = await saveQuery.select().single()
-
-    // Pre-migration fallback if enhanced agenda columns are not yet applied in live Supabase
-    if (saved.error && (saved.error as { code?: string }).code === 'PGRST204') {
-      const fallbackQuery = id
-        ? sb.from('agenda_items').update(baseRow).eq('id', id)
-        : sb.from('agenda_items').insert(baseRow)
-      saved = await fallbackQuery.select().single()
+    if (!id && b.createId) {
+      expectValue(typeof b.createId === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(b.createId), 'Invalid publication reference.')
+      row.id = b.createId
     }
-
-    const item = database(saved)
+    const table = sb.from('agenda_items')
+    const saveQuery = id
+      ? current?.notification_revision !== undefined
+        ? table.update(row).eq('id', id).eq('notification_revision', current.notification_revision)
+        : table.update(row).eq('id', id)
+      : row.id ? table.upsert(row, { onConflict: 'id', ignoreDuplicates: true }) : table.insert(row)
+    const saved = database(await saveQuery.select().maybeSingle())
+    const item = saved || (!id && row.id ? database(await table.select().eq('id', row.id).single()) : null)
+    expectValue(item, 'The agenda entry changed. Refresh before trying again.', 409)
     void logAdminAudit(id ? 'agenda.update' : 'agenda.create', item?.id || null, {
       category: row.category || 'General information',
       publication_state: row.publication_state || 'published',

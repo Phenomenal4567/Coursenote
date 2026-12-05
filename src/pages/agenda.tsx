@@ -390,10 +390,11 @@ export default function AgendaPage({
               {search.trim() || statusFilter !== 'all' ? 'No Matching Updates' : 'No School Updates Yet'}
             </h2>
             <p className="agenda-state-desc">
-              {search.trim() || statusFilter !== 'all'
+              {focusedItemId ? 'This announcement has expired, was removed, or is unavailable for your academic group.' : search.trim() || statusFilter !== 'all'
                 ? 'Try clearing your search query or filter to see all published updates.'
                 : 'There are currently no updates or deadlines posted. Check back soon for announcements from the department.'}
             </p>
+            {focusedItemId && <Link href="/agenda">View current agenda</Link>}
             {(search.trim() || statusFilter !== 'all') && (
               <button
                 className="agenda-filter-btn active"

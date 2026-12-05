@@ -247,4 +247,125 @@ grant execute on function public.campus_matches_audiences(jsonb,jsonb),public.ca
   public.campus_sync_agenda_notice(),public.campus_inbox(text,text),public.campus_mark_read(text,text,uuid),
   public.campus_claim_push(text,int),public.campus_finish_push(uuid,uuid,int,int,text,timestamptz),
   public.campus_delivery_stats(text),public.campus_estimate_push_audience(text,jsonb,text) to service_role;
+create table if not exists public.campus_push_attempts (
+ notice_id uuid references public.campus_notices(id) on delete cascade,
+ subscription_id uuid not null, attempt integer not null, started_at timestamptz not null default now(),
+ finished_at timestamptz, outcome text, response_code integer,
+ primary key(notice_id,subscription_id,attempt)
+);
+alter table public.campus_push_deliveries add column if not exists shown_at timestamptz, add column if not exists clicked_at timestamptz;
+alter table public.campus_push_attempts enable row level security;
+revoke all on public.campus_push_attempts from public, anon, authenticated;
+grant all on public.campus_push_attempts to service_role;
+alter table public.campus_notices add column if not exists image text;
+alter table public.campus_notices drop constraint if exists campus_notices_priority_check;
+alter table public.campus_notices add constraint campus_notices_priority_check check(priority in ('low','normal','important','urgent'));
+create or replace function public.campus_push_deadline(n public.campus_notices,event_time timestamptz)
+returns timestamptz language sql stable as $$
+ select least(n.expires_at,event_time,n.publish_at+case when n.priority='urgent' then interval '1 hour' when n.kind='Device test' then interval '5 minutes' else interval '3 days' end)
+$$;
+create or replace function public.campus_claim_push_v2(p_channel text,p_limit int default 16)
+returns table(notice_id uuid,subscription_id uuid,attempts int,endpoint text,keys jsonb,
+  title text,body text,path text,icon text,priority text,kind text,image text,deadline timestamptz)
+language plpgsql as $$
+declare n public.campus_notices;
+begin
+  for n in select * from public.campus_notices x
+    where x.channel=p_channel and x.expanded_at is null and x.publish_at<=now()
+    order by x.publish_at limit 16 for update skip locked
+  loop
+    if n.expires_at is null or n.expires_at>now() then
+      insert into public.campus_push_deliveries(notice_id,subscription_id)
+      select n.id,s.id from public.campus_push_subscriptions s left join public.campus_profiles p on p.id=s.device_id
+      where s.channel=p_channel and s.created_at<=n.publish_at
+        and (n.device_id is null or n.device_id=s.device_id)
+        and public.campus_matches_audiences(n.audiences,to_jsonb(p))
+        and (coalesce((s.preferences->>'urgentOnly')::boolean, false) = false or n.priority = 'urgent' or n.kind='Device test')
+      on conflict do nothing;
+    end if;
+    update public.campus_notices set expanded_at=now() where id=n.id;
+  end loop;
+
+  return query with candidates as (
+    select d.notice_id,d.subscription_id,
+      (s.id is not null and public.campus_push_deadline(x,a.event_date)>now() and
+       public.campus_matches_audiences(x.audiences,to_jsonb(p)) and
+       (x.device_id is null or x.device_id=s.device_id) and
+       (coalesce((s.preferences->>'urgentOnly')::boolean, false) = false or x.priority = 'urgent' or x.kind='Device test')) as eligible
+    from public.campus_push_deliveries d join public.campus_notices x on x.id=d.notice_id
+    left join public.campus_push_subscriptions s on s.id=d.subscription_id
+    left join public.campus_profiles p on p.id=s.device_id
+    left join public.agenda_items a on a.id=x.agenda_id
+    where x.channel=p_channel and x.publish_at<=now() and d.next_at<=now() and d.status in ('pending','retry','sending')
+    order by d.next_at,d.notice_id,d.subscription_id limit greatest(1,least(64,p_limit)) for update of d skip locked
+  ), leased as (
+    update public.campus_push_deliveries d set status=case when c.eligible then 'sending' else 'skipped' end,
+      attempts=d.attempts+case when c.eligible then 1 else 0 end,next_at=now()+interval '2 minutes'
+    from candidates c where d.notice_id=c.notice_id and d.subscription_id=c.subscription_id
+    returning d.notice_id,d.subscription_id,d.attempts,d.status
+  ), logged as (
+    insert into public.campus_push_attempts(notice_id,subscription_id,attempt)
+    select l.notice_id,l.subscription_id,l.attempts from leased l where l.status='sending'
+  ) select l.notice_id,l.subscription_id,l.attempts,s.endpoint,s.keys,x.title,x.body,x.path,x.icon,x.priority,x.kind,x.image,public.campus_push_deadline(x,a.event_date)
+    from leased l join public.campus_notices x on x.id=l.notice_id join public.campus_push_subscriptions s on s.id=l.subscription_id
+    left join public.agenda_items a on a.id=x.agenda_id where l.status='sending';
+end $$;
+
+
+create or replace function public.campus_finish_push_v2(p_notice uuid,p_sub uuid,p_attempt int,p_code int,p_state text,p_retry timestamptz,p_endpoint text)
+returns void language plpgsql as $$
+begin
+ update public.campus_push_deliveries set status=p_state,response_code=p_code,next_at=p_retry
+ where notice_id=p_notice and subscription_id=p_sub and attempts=p_attempt and status='sending';
+ if found then
+   update public.campus_push_attempts set finished_at=now(),outcome=p_state,response_code=p_code
+   where notice_id=p_notice and subscription_id=p_sub and attempt=p_attempt;
+   if p_code in (404,410) then delete from public.campus_push_subscriptions where id=p_sub and endpoint=p_endpoint; end if;
+ end if;
+end $$;
+create or replace function public.campus_estimate_push_v2(p_channel text,p_audiences jsonb,p_device text,p_priority text)
+returns bigint language sql stable as $$
+ select count(*) from public.campus_push_subscriptions s left join public.campus_profiles p on p.id=s.device_id
+ where s.channel=p_channel and (p_device is null or s.device_id=p_device) and public.campus_matches_audiences(p_audiences,to_jsonb(p))
+ and (p_priority='urgent' or not coalesce((s.preferences->>'urgentOnly')::boolean,false))
+$$;
+revoke all on function public.campus_push_deadline(public.campus_notices,timestamptz),public.campus_claim_push_v2(text,int),public.campus_finish_push_v2(uuid,uuid,int,int,text,timestamptz,text),public.campus_estimate_push_v2(text,jsonb,text,text) from public,anon,authenticated;
+grant execute on function public.campus_push_deadline(public.campus_notices,timestamptz),public.campus_claim_push_v2(text,int),public.campus_finish_push_v2(uuid,uuid,int,int,text,timestamptz,text),public.campus_estimate_push_v2(text,jsonb,text,text) to service_role;
+create or replace function public.campus_push_signal(p_device text,p_channel text,p_notice uuid,p_click boolean)
+returns void language sql as $$
+ update public.campus_push_deliveries d set
+ shown_at=case when not p_click then coalesce(d.shown_at,now()) else d.shown_at end,
+ clicked_at=case when p_click then coalesce(d.clicked_at,now()) else d.clicked_at end
+ from public.campus_push_subscriptions s where d.subscription_id=s.id and s.channel=p_channel
+ and s.device_id=p_device and d.notice_id=p_notice and d.attempts>0
+$$;
+create or replace function public.campus_retry_push(p_channel text,p_notice uuid)
+returns bigint language sql as $$
+ with changed as (
+ update public.campus_push_deliveries d set status='retry',next_at=now()
+ from public.campus_notices n left join public.agenda_items a on a.id=n.agenda_id
+ where n.channel=p_channel and n.id=p_notice and d.notice_id=n.id and d.status='failed'
+ and (d.response_code in (0,401,403,408,429) or d.response_code>=500)
+ and (d.response_code<>429 or d.next_at<=now()) and public.campus_push_deadline(n,a.event_date)>now()
+ returning 1) select count(*) from changed
+$$;
+create or replace function public.campus_push_counts(p_channel text)
+returns table(notice_id uuid,temporary bigint,shown bigint,clicked bigint) language sql stable as $$
+ select d.notice_id,count(*) filter(where d.status='retry'),count(d.shown_at),count(d.clicked_at)
+ from (select id from public.campus_notices where channel=p_channel order by publish_at desc limit 100) n
+ join public.campus_push_deliveries d on d.notice_id=n.id group by d.notice_id
+$$;
+revoke all on function public.campus_push_counts(text),public.campus_retry_push(text,uuid),public.campus_push_signal(text,text,uuid,boolean) from public,anon,authenticated;
+grant execute on function public.campus_push_counts(text),public.campus_retry_push(text,uuid),public.campus_push_signal(text,text,uuid,boolean) to service_role;
+-- The API verifies a delivery-scoped HMAC before calling this service-only function.
+create or replace function public.campus_signed_push_signal(p_channel text,p_notice uuid,p_subscription uuid,p_click boolean)
+returns void language sql as $$
+ update public.campus_push_deliveries d set
+ shown_at=case when not p_click then coalesce(d.shown_at,now()) else d.shown_at end,
+ clicked_at=case when p_click then coalesce(d.clicked_at,now()) else d.clicked_at end
+ from public.campus_notices n where n.id=d.notice_id and n.channel=p_channel
+ and d.notice_id=p_notice and d.subscription_id=p_subscription and d.attempts>0
+$$;
+revoke all on function public.campus_signed_push_signal(text,uuid,uuid,boolean) from public,anon,authenticated;
+grant execute on function public.campus_signed_push_signal(text,uuid,uuid,boolean) to service_role;
 commit;

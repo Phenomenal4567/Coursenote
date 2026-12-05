@@ -12,6 +12,11 @@ export default campusRoute(['GET', 'POST'], async (req, res) => {
   if (req.method === 'POST') {
     const { id, all } = req.body || {}
     expectValue(all === true || (typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)), 'Choose a notification.')
+    if (req.body.signal) {
+      expectValue(id && (req.body.signal === 'shown' || req.body.signal === 'clicked'), 'Invalid device signal.')
+      database(await sb.rpc('campus_push_signal', { ...args, p_notice: id, p_click: req.body.signal === 'clicked' }))
+      if (req.body.signal === 'shown') return res.json({ ok: true })
+    }
     const markRes = await sb.rpc('campus_mark_read', { ...args, p_id: all === true ? null : id })
     if (markRes.error && MISSING_CODES.has((markRes.error as { code?: string }).code || '')) {
       return res.json({ ok: true })

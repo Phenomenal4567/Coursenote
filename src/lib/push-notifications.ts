@@ -1,6 +1,7 @@
 import { sendNotification } from 'web-push'
 import { supabaseAdmin } from './supabase'
 import { database, expectValue } from './campus-api'
+import { signPushReceipt } from './push-receipts'
 
 export function pushChannel() {
   return (
@@ -54,23 +55,35 @@ export function localDestination(value: unknown, fallback = '/notifications') {
   )
   const path = new URL(value, 'https://local.invalid')
   expectValue(
-    path.origin === 'https://local.invalid' && !/^\/(admin|api)(\/|$)/.test(path.pathname),
+    path.origin === 'https://local.invalid' && !path.pathname.startsWith('//') && !/^\/(admin|api)(\/|$)/.test(path.pathname),
     'Choose a student-facing destination.'
   )
+  expectValue((path.pathname + path.search + path.hash).length <= 1024, 'Destination is too long.')
   return path.pathname + path.search + path.hash
+}
+
+function declarativeOrigin() {
+  try {
+    const site = new URL(process.env.NEXT_PUBLIC_SITE_URL || '')
+    if (site.protocol === 'https:' && !site.username && !site.password && process.env.VERCEL_ENV !== 'preview') return site.origin
+  } catch { /* A canonical origin is optional for classic push. */ }
+  return null
 }
 
 type Delivery = {
   notice_id: string
   subscription_id: string
   attempts: number
+  kind: string
+  image?: string
+  deadline: string
   endpoint: string
   keys: { auth: string; p256dh: string }
   title: string
   body: string
   path: string
   icon: string | null
-  priority?: 'normal' | 'important' | 'urgent'
+  priority?: 'low' | 'normal' | 'important' | 'urgent'
 }
 
 async function deliver(d: Delivery, vapid: NonNullable<ReturnType<typeof vapidDetails>>) {
@@ -79,21 +92,33 @@ async function deliver(d: Delivery, vapid: NonNullable<ReturnType<typeof vapidDe
   let delay = 60 * 2 ** Math.min(d.attempts, 6)
   try {
     if (!pushEndpoint(d.endpoint)) throw { statusCode: 400 }
+    const ttl = Math.floor((Date.parse(d.deadline) - Date.now()) / 1000)
+    if (!Number.isFinite(ttl) || ttl <= 0) throw { statusCode: 422 }
+    const path = localDestination(d.path)
+    const privateRequest = d.kind === 'Help & Requests'
+    const title = privateRequest ? 'MELNEST Campus request update' : d.title.slice(0, 160)
+    const body = privateRequest ? 'Open your requests to view the update.' : d.body.slice(0, 380)
+    const icon = d.icon === '/branding/campus/icon-512.png' ? d.icon : '/branding/campus/icon-192.png'
+    const image = d.image === '/branding/campus/social.png' ? d.image : undefined
+    const origin = declarativeOrigin()
+    // Older installed workers still read the top-level fields during a rolling update.
+    const receipt = { subscription: d.subscription_id, signature: signPushReceipt(d.notice_id, d.subscription_id, vapid.privateKey) }
+    const classic = { title, body, icon, image, path, id: d.notice_id, category: d.kind, priority: d.priority, receipt }
+    const declarative = origin ? JSON.stringify({
+      ...classic, web_push: 8030,
+      notification: { title, body, icon, image, tag: d.notice_id, navigate: new URL(path, origin).href,
+        data: { id: d.notice_id, category: d.kind, receipt } },
+    }) : null
+    const payload = declarative && Buffer.byteLength(declarative) <= 3900 ? declarative : JSON.stringify(classic)
     const result = await sendNotification(
       { endpoint: d.endpoint, keys: d.keys },
-      JSON.stringify({
-        id: d.notice_id,
-        title: d.title.slice(0, 160),
-        body: d.body.slice(0, 380),
-        path: localDestination(d.path),
-        icon: d.icon,
-        priority: d.priority || 'normal',
-      }),
+      payload,
       {
         vapidDetails: vapid,
-        TTL: 86400,
+        TTL: ttl,
+        topic: d.notice_id.replace(/-/g, '').slice(0, 32),
         timeout: 3500,
-        urgency: d.priority === 'urgent' ? 'high' : d.priority === 'important' ? 'normal' : 'normal',
+        urgency: d.priority === 'low' ? 'low' : d.priority === 'important' || d.priority === 'urgent' ? 'high' : 'normal',
       }
     )
     code = result.statusCode
@@ -102,11 +127,13 @@ async function deliver(d: Delivery, vapid: NonNullable<ReturnType<typeof vapidDe
     code = failure.statusCode || 0
     const retry = !code || code === 408 || code === 429 || code >= 500
     status = retry && d.attempts < 5 ? 'retry' : 'failed'
-    const after = Number(failure.headers?.['retry-after'])
-    if (Number.isFinite(after) && after > 0) delay = Math.max(delay, Math.min(after, 86400))
+    const header = failure.headers?.['retry-after'] || ''
+    const after = /^\d+$/.test(header) ? Number(header) : (Date.parse(header) - Date.now()) / 1000
+    if (Number.isFinite(after) && after > 0) delay = Math.max(delay, Math.min(after, Math.max(0, (Date.parse(d.deadline) - Date.now()) / 1000)))
   }
   database(
-    await supabaseAdmin().rpc('campus_finish_push', {
+    await supabaseAdmin().rpc('campus_finish_push_v2', {
+      p_endpoint: d.endpoint,
       p_notice: d.notice_id,
       p_sub: d.subscription_id,
       p_attempt: d.attempts,
@@ -122,7 +149,7 @@ export async function dispatchPush() {
   const vapid = vapidDetails()
   if (!vapid) return { configured: false, attempted: 0 }
   const rows = database(
-    await supabaseAdmin().rpc('campus_claim_push', { p_channel: pushChannel(), p_limit: 16 })
+    await supabaseAdmin().rpc('campus_claim_push_v2', { p_channel: pushChannel(), p_limit: 16 })
   ) as Delivery[]
   // Bound simultaneous provider requests and work per serverless invocation.
   for (let i = 0; i < rows.length; i += 8) {
@@ -140,21 +167,31 @@ export async function dispatchAfterSave() {
   }
 }
 
+export async function queueDeviceTest(device: string) {
+  expectValue(vapidDetails(), 'Push delivery is not configured.', 503)
+  const channel = pushChannel()
+  const sb = supabaseAdmin()
+  const current = database(await sb.from('campus_push_subscriptions').select('id')
+    .eq('device_id', device).eq('channel', channel).maybeSingle())
+  expectValue(current, 'Enable notifications on the selected device first.', 409)
+  const result = await sb.from('campus_notices').insert({
+    event_key: ['test', channel, device, Math.floor(Date.now() / 60000)].join(':'),
+    channel, device_id: device, kind: 'Device test', title: 'MELNEST Campus test',
+    body: 'Your device received a system push notification.', path: '/notifications',
+  })
+  expectValue(result.error?.code !== '23505', 'One test per device per minute. Try again later.', 429)
+  database(result)
+  await dispatchAfterSave()
+}
+
 export async function estimatePushAudience(
   audiences: Record<string, string>[],
-  deviceId: string | null = null
+  deviceId: string | null = null,
+  priority = 'normal'
 ): Promise<number> {
-  try {
-    const res = await supabaseAdmin().rpc('campus_estimate_push_audience', {
-      p_channel: pushChannel(),
-      p_audiences: audiences,
-      p_device: deviceId,
-    })
-    if (res.error) return 0
-    return Number(res.data || 0)
-  } catch {
-    return 0
-  }
+  return Number(database(await supabaseAdmin().rpc('campus_estimate_push_v2', {
+    p_channel: pushChannel(), p_audiences: audiences, p_device: deviceId, p_priority: priority,
+  })))
 }
 
 export async function logAdminAudit(

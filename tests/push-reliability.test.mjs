@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict'
+import * as crypto from 'node:crypto'
+import { createECDH, randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import { test } from 'node:test'
+import ts from 'typescript'
+import { generateRequestDetails, generateVAPIDKeys } from 'web-push'
+import ece from 'http_ece'
+
+const workerScript = readFileSync('public/sw.js', 'utf8')
+const senderScript = ts.transpile(readFileSync('src/lib/push-notifications.ts', 'utf8'), {
+  module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
+})
+const origin = 'https://campus.example.invalid'
+const endpoint = 'https://web.push.apple.com/fixture'
+const receiver = createECDH('prime256v1')
+const keys = { p256dh: receiver.generateKeys().toString('base64url'), auth: randomBytes(16).toString('base64url') }
+const vapid = generateVAPIDKeys()
+
+function worker() {
+  const listeners = {}, shown = [], windows = []
+  const self = {
+    addEventListener: (name, callback) => { listeners[name] = callback },
+    location: { origin }, navigator: {},
+    registration: { showNotification: async (title, options) => shown.push({ title, ...options }) },
+    clients: { matchAll: async () => [], openWindow: async url => windows.push(url) },
+  }
+  runInNewContext(workerScript, { self, URL, fetch: async () => { throw new Error('offline') } })
+  async function emit(name, event) {
+    let work
+    listeners[name]({ ...event, waitUntil: promise => { work = promise } })
+    assert.ok(work)
+    await work
+  }
+  return { emit, shown, windows }
+}
+
+async function dispatch({ failure, override, classic = false } = {}) {
+  let finished, decrypted
+  const delivery = { notice_id: 'abc', subscription_id: 'sub', attempts: 1, keys, endpoint,
+    title: 'Lecture', body: 'Room 12', priority: 'important', kind: 'Lecture announcement',
+    path: '/agenda?item=abc', deadline: new Date(Date.now() + 3600000).toISOString(), ...override }
+  const modules = {
+    './supabase': { supabaseAdmin: () => ({ rpc: async (name, args) => {
+      if (name === 'campus_claim_push_v2') return { data: [delivery] }
+      assert.equal(name, 'campus_finish_push_v2')
+      finished = args
+      return {}
+    } }) },
+    './campus-api': { database: result => result.data, expectValue: assert.ok },
+    './push-receipts': { signPushReceipt: () => 'fixture-signature' },
+    'web-push': { sendNotification: async (sub, payload, options) => {
+      const req = generateRequestDetails(sub, payload, options)
+      assert.equal(req.headers['Content-Encoding'], 'aes128gcm')
+      assert.ok(req.headers.Authorization.startsWith('vapid '))
+      assert.ok(options.TTL > 0 && options.TTL <= 3600)
+      decrypted = JSON.parse(ece.decrypt(req.body, {
+        version: 'aes128gcm', privateKey: receiver, authSecret: keys.auth,
+      }))
+      if (failure) throw failure
+      return { statusCode: 201 }
+    } },
+  }
+  const exports = {}
+  runInNewContext(senderScript, { exports, require: key => modules[key], URL, Buffer, process: { env: {
+    VAPID_PUBLIC_KEY: vapid.publicKey, VAPID_PRIVATE_KEY: vapid.privateKey, VAPID_SUBJECT: 'mailto:test@example.invalid',
+    NEXT_PUBLIC_SITE_URL: classic ? '' : origin,
+  } } })
+  await exports.dispatchPush()
+  return { finished, decrypted }
+}
+
+for (const classic of [false, true]) {
+  test('encrypted sender to offline worker with zero windows, classic=' + classic, async () => {
+    const { finished, decrypted } = await dispatch({ classic })
+    assert.equal(finished.p_state, 'accepted')
+    const w = worker()
+    await w.emit('push', { data: { json: () => decrypted } })
+    assert.equal(w.shown.length, 1)
+    assert.equal(w.shown[0].title, 'Lecture')
+    assert.equal(w.shown[0].body, 'Room 12')
+    await w.emit('notificationclick', { notification: { ...w.shown[0], close() {} } })
+    assert.deepEqual(w.windows, [origin + '/agenda?item=abc'])
+  })
+}
+test('malformed payload still displays and foreign click falls back to inbox', async () => {
+  const w = worker()
+  await w.emit('push', { data: { json() { throw Error('bad json') } } })
+  assert.equal(w.shown[0].title, 'MELNEST Campus')
+  await w.emit('notificationclick', { notification: { data: { path: '/a/..//elsewhere.invalid' }, close() {} } })
+  assert.deepEqual(w.windows, [origin + '/notifications'])
+})
+test('private requests have generic previews', async () => {
+  const { decrypted } = await dispatch({ override: { kind: 'Help & Requests', body: 'Private text' } })
+  assert.ok(!JSON.stringify(decrypted).includes('Private text'))
+})
+for (const [code, status] of [[0,'retry'],[403,'failed'],[404,'failed'],[410,'failed'],[429,'retry'],[503,'retry']]) {
+  test('provider response ' + code, async () => {
+    const after = new Date(Date.now() + 600000).toUTCString()
+    const { finished } = await dispatch({ failure: { statusCode: code, headers: { 'retry-after': after } } })
+    assert.equal(finished.p_state, status)
+    assert.equal(finished.p_code, code)
+    if (code === 429) assert.ok(Date.parse(finished.p_retry) >= Date.parse(after))
+  })
+}
+
+function subscriptionFixture({ intent = 'on', subscribed = true, expired = false } = {}) {
+  const memory = new Map([['campus.push.intent', intent]])
+  const writes = []
+  let removed = 0
+  let created = 0
+  const subscription = {
+    options: {}, expirationTime: expired ? Date.now() - 100 : null,
+    unsubscribe: async () => { removed++; return true },
+    toJSON: () => ({ endpoint: 'fixture' }),
+  }
+  const reg = { pushManager: { getSubscription: async () => subscription, subscribe: async () => { created++; return subscription } } }
+  const exports = {}
+  const config = { publicKey: vapid.publicKey, subscribed, preferences: { urgentOnly: true } }
+  const api = { campusFetch: async (_, body) => { if (body) writes.push(body); return config } }
+  runInNewContext(ts.transpile(readFileSync('src/lib/push-client.ts', 'utf8'), {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
+  }), {
+    exports, require: () => api, atob, navigator: {}, Notification: { permission: 'granted' },
+    localStorage: { getItem: key => memory.get(key), setItem: (key, value) => memory.set(key, value) },
+  })
+  return { reg, exports, writes, memory, counts: () => [removed, created] }
+}
+
+test('explicit opt-out survives automatic reconciliation', async () => {
+  const fixture = subscriptionFixture({ intent: 'off' })
+  assert.equal(await fixture.exports.syncPush(fixture.reg), false)
+  assert.equal(fixture.writes.length, 0)
+})
+test('expired subscription renews with the saved academic alert preference', async () => {
+  const fixture = subscriptionFixture({ expired: true })
+  assert.equal(await fixture.exports.syncPush(fixture.reg), true)
+  assert.deepEqual(fixture.counts(), [1, 1])
+  assert.equal(fixture.writes[0].preferences.urgentOnly, true)
+  assert.ok(fixture.memory.get('campus.push.verified'))
+})
+test('a missing backend row replaces the stale local endpoint', async () => {
+  const fixture = subscriptionFixture({ subscribed: false })
+  await fixture.exports.syncPush(fixture.reg, true)
+  assert.deepEqual(fixture.counts(), [1, 1])
+  await fixture.exports.disablePush(fixture.reg)
+  assert.equal(fixture.writes.at(-1).method, 'DELETE')
+  assert.equal(fixture.memory.get('campus.push.intent'), 'off')
+})
+
+test('signed receipts are bound to both notice and subscription', () => {
+  const exports = {}
+  runInNewContext(ts.transpile(readFileSync('src/lib/push-receipts.ts', 'utf8'), {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
+  }), { exports, require: () => crypto, Buffer })
+  const notice = crypto.randomUUID(), subscription = crypto.randomUUID(), other = crypto.randomUUID()
+  const signature = exports.signPushReceipt(notice, subscription, 'secret')
+  assert.equal(exports.validPushReceipt(notice, subscription, signature, 'secret'), true)
+  assert.equal(exports.validPushReceipt(notice, other, signature, 'secret'), false)
+  assert.equal(exports.validPushReceipt(other, subscription, signature, 'secret'), false)
+  assert.equal(exports.validPushReceipt(notice, subscription, signature, 'other-secret'), false)
+  assert.equal(exports.validPushReceipt(notice, subscription, 'bad', 'secret'), false)
+})

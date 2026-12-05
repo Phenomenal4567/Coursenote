@@ -1,6 +1,6 @@
-import { campusRoute, database, expectValue } from '../../../lib/campus-api'
+import { campusRoute, database, expectValue, profileFor } from '../../../lib/campus-api'
 import { campusDevice } from '../../../lib/campus-session'
-import { pushChannel, pushEndpoint, vapidDetails } from '../../../lib/push-notifications'
+import { queueDeviceTest, pushChannel, pushEndpoint, vapidDetails } from '../../../lib/push-notifications'
 import { supabaseAdmin } from '../../../lib/supabase'
 import { rateLimit } from '../../../lib/rateLimit'
 import { downloadIp } from '../../../lib/download-access'
@@ -25,7 +25,7 @@ export default campusRoute(['GET', 'POST', 'PATCH', 'DELETE'], async (req, res) 
 
     if (query.error && MISSING_CODES.has((query.error as { code?: string }).code || '')) {
       return res.json({
-        publicKey: vapid?.publicKey || null,
+        publicKey: null,
         subscribed: false,
         preferences: { urgentOnly: false },
         migrationPending: true,
@@ -36,11 +36,12 @@ export default campusRoute(['GET', 'POST', 'PATCH', 'DELETE'], async (req, res) 
     return res.json({
       publicKey: vapid?.publicKey || null,
       subscribed: Boolean(current),
+      academicGroup: await profileFor(device),
       preferences: current?.preferences || { urgentOnly: false },
     })
   }
 
-  expectValue(rateLimit('push:' + downloadIp(req), 60, 3600000).allowed, 'Please try again later.', 429)
+  expectValue(rateLimit('push:' + device + ':' + downloadIp(req), 60, 3600000).allowed, 'Please try again later.', 429)
 
   if (req.method === 'DELETE') {
     const del = await sb.from('campus_push_subscriptions').delete().eq('device_id', device).eq('channel', channel)
@@ -58,14 +59,16 @@ export default campusRoute(['GET', 'POST', 'PATCH', 'DELETE'], async (req, res) 
       .update({ preferences: { urgentOnly }, updated_at: new Date().toISOString() })
       .eq('device_id', device)
       .eq('channel', channel)
-    if (upd.error && MISSING_CODES.has((upd.error as { code?: string }).code || '')) {
-      return res.json({ ok: true, preferences: { urgentOnly } })
-    }
-    database(upd)
+      .select('id').maybeSingle()
+    expectValue(database(upd), 'Repair your subscription before saving preferences.', 409)
     return res.json({ ok: true, preferences: { urgentOnly } })
   }
 
   expectValue(vapid, 'Push delivery is not configured.', 503)
+  if (req.body?.action === 'test') {
+    await queueDeviceTest(device)
+    return res.status(202).json({ queued: true })
+  }
   const sub = req.body || {}
   expectValue(
     pushEndpoint(sub.endpoint) &&
@@ -77,6 +80,14 @@ export default campusRoute(['GET', 'POST', 'PATCH', 'DELETE'], async (req, res) 
     'Unsupported push subscription.'
   )
 
+  if (sub.previousEndpoint) {
+    expectValue(pushEndpoint(sub.previousEndpoint), 'Invalid previous subscription.')
+    const updated = database(await sb.from('campus_push_subscriptions')
+      .update({ endpoint: sub.endpoint, keys: { auth: sub.keys.auth, p256dh: sub.keys.p256dh }, updated_at: new Date().toISOString() })
+      .eq('device_id',device).eq('channel',channel).eq('endpoint',sub.previousEndpoint).select('id').maybeSingle())
+    expectValue(updated, 'Reopen notification settings to synchronize.', 409)
+    return res.json({ ok: true })
+  }
   const urgentOnly = sub.preferences?.urgentOnly === true
 
   database(

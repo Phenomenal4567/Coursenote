@@ -11,6 +11,9 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse) {
   const admin = req.method==='POST' && verifyAdminToken(req.cookies.admin_token || '') && req.headers['content-type']?.startsWith('application/json')
   if (!scheduler && !admin) return res.status(401).end()
   if (!['GET','POST'].includes(req.method || '')) return res.status(405).end()
-  try { return res.json(await dispatchPush()) }
+  try {
+    const result = await dispatchPush()
+    return res.status(result.configured ? 200 : 503).json(result)
+  }
   catch { return res.status(503).json({error:'The queue is temporarily unavailable.'}) }
 }

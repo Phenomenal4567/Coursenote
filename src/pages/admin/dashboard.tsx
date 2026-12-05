@@ -82,6 +82,7 @@ export default function AdminDashboard({
   // ─── AGENDA STATE ───────────────────────────────────────────────────────────
   const [agendaItems, setAgendaItems] = useState<AgendaItem[]>(initialAgendaItems)
   const [editingAgendaId, setEditingAgendaId] = useState<string | null>(null)
+  const agendaCreateId = useRef('')
   const [agendaSaving, setAgendaSaving] = useState(false)
   const [uploadingAttachment, setUploadingAttachment] = useState(false)
   const [agendaForm, setAgendaForm] = useState({
@@ -359,12 +360,14 @@ export default function AdminDashboard({
       const isoPublish = agendaForm.publish_at ? lagosInputToISO(agendaForm.publish_at) : null
       const isoExpires = agendaForm.expires_at ? lagosInputToISO(agendaForm.expires_at) : null
 
+      if (!editingAgendaId) agendaCreateId.current ||= crypto.randomUUID()
       const res = await fetch('/api/admin/agenda', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: editingAgendaId,
+          createId: editingAgendaId ? undefined : agendaCreateId.current,
           title: agendaForm.title.trim(),
           message: agendaForm.message.trim(),
           category: agendaForm.category,
@@ -437,6 +440,7 @@ export default function AdminDashboard({
   }
 
   function cancelAgendaEdit() {
+    agendaCreateId.current = ''
     setEditingAgendaId(null)
     setAgendaForm({
       title: '',

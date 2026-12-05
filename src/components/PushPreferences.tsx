@@ -1,7 +1,8 @@
+import { disablePush, syncPush } from '../lib/push-client'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { campusFetch } from '../lib/campus-client'
-import { getPwaState } from '../lib/pwa'
+import { campusWorker, getPwaState } from '../lib/pwa'
 
 type State = 'loading' | 'ios-install' | 'unsupported' | 'setup' | 'off' | 'on' | 'blocked' | 'error'
 
@@ -20,22 +21,11 @@ function detectIosAndStandalone() {
   return { isIos, isStandalone }
 }
 
-function urlBase64ToUint8Array(base64String: string): Uint8Array {
-  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
-  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
-  const rawData = window.atob(base64)
-  const outputArray = new Uint8Array(rawData.length)
-  for (let i = 0; i < rawData.length; ++i) {
-    outputArray[i] = rawData.charCodeAt(i)
-  }
-  return outputArray
-}
-
 export default function PushPreferences() {
   const [state, setState] = useState<State>('loading')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  const [publicKey, setPublicKey] = useState('')
+  const [group, setGroup] = useState('Unverified')
   const [urgentOnly, setUrgentOnly] = useState(false)
   const [worker, setWorker] = useState<ServiceWorkerRegistration | null>(null)
   const [reload, setReload] = useState(0)
@@ -61,29 +51,31 @@ export default function PushPreferences() {
       }
 
       const config = await campusFetch<{
+        academicGroup?: Record<string,string> | null
         publicKey: string | null
         subscribed: boolean
         preferences?: { urgentOnly?: boolean }
       }>('/api/campus/push')
 
       if (!active) return
+      setGroup(config.academicGroup ? Object.values(config.academicGroup).filter(Boolean).join(' / ') : 'No academic profile saved')
       setUrgentOnly(Boolean(config.preferences?.urgentOnly))
       if (!config.publicKey) {
         setState('setup')
         return
       }
-      setPublicKey(config.publicKey)
 
-      await navigator.serviceWorker.register('/sw.js', { scope: '/' })
-      const registration = await navigator.serviceWorker.ready
+      const registration = await campusWorker()
       const subscription = await registration.pushManager.getSubscription()
       if (!active) return
 
       setWorker(registration)
+      if (Notification.permission !== 'granted' && config.subscribed) await campusFetch('/api/campus/push', { method: 'DELETE' })
       if (Notification.permission === 'denied') {
         setState('blocked')
-      } else if (subscription && config.subscribed) {
-        setState('on')
+      } else if (Notification.permission === 'granted' && localStorage.getItem('campus.push.intent') !== 'off' && (subscription || config.subscribed || localStorage.getItem('campus.push.intent') === 'on')) {
+        const enabled = await syncPush(registration)
+        if (active) setState(enabled ? 'on' : 'off')
       } else {
         setState('off')
       }
@@ -103,29 +95,16 @@ export default function PushPreferences() {
     setMessage('')
     try {
       if (state === 'on') {
-        await campusFetch('/api/campus/push', { method: 'DELETE' })
-        const sub = await worker.pushManager.getSubscription()
-        if (sub) await sub.unsubscribe()
+        await disablePush(worker)
         setState('off')
         setMessage('Push notifications turned off for this device. You will still see updates in your in-app inbox.')
       } else {
-        const permission = await Notification.requestPermission()
+        const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission()
         if (permission !== 'granted') {
           setState(permission === 'denied' ? 'blocked' : 'off')
           return
         }
-        const existing = await worker.pushManager.getSubscription()
-        const sub =
-          existing ||
-          (await worker.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: urlBase64ToUint8Array(publicKey) as unknown as BufferSource,
-          }))
-        const json = sub.toJSON()
-        await campusFetch('/api/campus/push', {
-          method: 'POST',
-          body: JSON.stringify({ ...json, preferences: { urgentOnly } }),
-        })
+        await syncPush(worker, true)
         setState('on')
         setMessage('Notifications enabled for this device.')
       }
@@ -146,8 +125,10 @@ export default function PushPreferences() {
         method: 'PATCH',
         body: JSON.stringify({ urgentOnly: next }),
       })
+      localStorage.setItem('campus.push.urgent', next ? '1' : '0')
       setMessage(next ? 'Updated: only urgent & emergency alerts will push to this device.' : 'Updated: all relevant updates for your academic group will push to this device.')
     } catch {
+      setUrgentOnly(!next)
       setMessage('Could not save your notification preference.')
     } finally {
       setBusy(false)
@@ -249,6 +230,25 @@ export default function PushPreferences() {
         </div>
       )}
 
+      {state !== 'loading' && typeof window !== 'undefined' && <details>
+        <summary>Notification settings and diagnostics</summary>
+        <p>Home Screen app: {detectIosAndStandalone().isStandalone ? 'yes' : 'no'}. Permission: {window.Notification?.permission || 'unavailable'}.
+          Worker: {worker?.active ? 'active' : 'unverified'}. Subscription and server sync: {state === 'on' ? 'verified' : 'unverified'}.</p>
+        <p>Academic targeting: {group}. <Link href="/preferences">Academic preferences</Link></p>
+        <p>Last successful sync: {localStorage.getItem('campus.push.verified') || 'none recorded'}.</p>
+        <button type="button" disabled={busy} onClick={() => { setState('loading'); setReload(n => n + 1) }}>Refresh notification status</button>
+        {worker && Notification.permission === 'granted' && <button type="button" disabled={busy} onClick={async () => {
+          setBusy(true)
+          try { await syncPush(worker, true); setState('on'); setMessage('Subscription repaired.') }
+          catch { setMessage('Repair failed. Check connectivity and try again.') } finally { setBusy(false) }
+        }}>Repair notification subscription</button>}
+        {state === 'on' && <button type="button" disabled={busy} onClick={async () => {
+          setBusy(true)
+          try { await campusFetch('/api/campus/push', { action: 'test' }); setMessage('Test queued for this device. Check your system notifications.') }
+          catch (e) { setMessage(e instanceof Error ? e.message : 'Test failed.') } finally { setBusy(false) }
+        }}>Send test notification</button>}
+        <p>Check notification and Lock Screen permissions for the browser or installed app. Check Focus or Do Not Disturb, Data Saver, background data and battery restrictions. Some Android manufacturers also require allowing background activity. Reopen the app after force-stop.</p>
+      </details>}
       {message && (
         <p role="status" style={{ marginTop: '.75rem', fontSize: '.86rem', color: 'var(--accent2)' }}>
           {message}

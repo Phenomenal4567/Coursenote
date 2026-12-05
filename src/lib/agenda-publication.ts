@@ -86,22 +86,6 @@ export async function agendaForDevice(
     )
     .range((page - 1) * limit, page * limit - 1)
 
-  if (result.error && ['PGRST202', '42883'].includes((result.error as { code?: string }).code || '')) {
-    let q = sb.from('agenda_items').select('*', { count: 'exact' }).order('created_at', { ascending: false })
-    if (item) q = q.eq('id', item)
-    if (search.trim()) {
-      const clean = search.replace(/[^\p{L}\p{N} -]/gu, '').slice(0, 100)
-      if (clean) q = q.or(`title.ilike.%${clean}%,message.ilike.%${clean}%`)
-    }
-    const fallback = await q.range((page - 1) * limit, page * limit - 1)
-    return {
-      updates: (database(fallback) || []) as AgendaItem[],
-      total: fallback.count || 0,
-      page,
-      limit,
-      totalPages: Math.ceil((fallback.count || 0) / limit),
-    }
-  }
   return {
     updates: (database(result) || []) as AgendaItem[],
     total: result.count || 0,

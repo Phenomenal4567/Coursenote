@@ -14,15 +14,18 @@ const defaults = {
   title: '',
   body: '',
   kind: noticeTypes[0] as string,
-  priority: 'normal' as 'normal' | 'important' | 'urgent',
+  priority: 'normal' as 'low' | 'normal' | 'important' | 'urgent',
   path: '/notifications',
   icon: '',
+  image: '',
   publish_at: '',
+  expires_at: '',
   device_id: '',
 }
 
 type History = {
   id: string
+  event_key: string
   kind: string
   priority?: 'normal' | 'important' | 'urgent'
   title: string
@@ -41,6 +44,9 @@ type Stats = {
   remaining: number
   attempts: number
   read_count: number
+  temporary?: number
+  shown?: number
+  clicked?: number
   last_failure: number | null
 }
 
@@ -97,6 +103,7 @@ export default function NotificationCentre() {
           method: 'POST',
           body: JSON.stringify({
             action: 'estimate',
+            priority: form.priority,
             audiences,
             device_id: form.device_id || undefined,
           }),
@@ -118,6 +125,7 @@ export default function NotificationCentre() {
         method: 'POST',
         body: JSON.stringify({
           ...form,
+          expires_at: form.expires_at ? lagosInputToISO(form.expires_at) : null,
           publish_at: form.publish_at ? lagosInputToISO(form.publish_at) : null,
           audiences,
           requestId: request.current,
@@ -135,6 +143,16 @@ export default function NotificationCentre() {
     } finally {
       setBusy(false)
     }
+  }
+
+  async function action(body: Record<string, string>) {
+    setBusy(true)
+    try {
+      const result = await campusFetch('/api/admin/notifications', body)
+      setMessage(body.action === 'test' ? 'Test queued for the selected device.' : body.action === 'cancel' ? 'Scheduled notification cancelled.' : String(result.retried) + ' eligible deliveries requeued.')
+      reload()
+    } catch (e) { setMessage(e instanceof Error ? e.message : 'Request failed.') }
+    finally { setBusy(false) }
   }
 
   async function dispatch() {
@@ -246,6 +264,7 @@ export default function NotificationCentre() {
               <label className="campus-field">
                 <span>Priority *</span>
                 <select value={form.priority} onChange={e => edit('priority', e.target.value)}>
+                  <option value="low">Low</option>
                   <option value="normal">Normal</option>
                   <option value="important">Important</option>
                   <option value="urgent">Urgent / Emergency</option>
@@ -297,6 +316,15 @@ export default function NotificationCentre() {
               />
             </label>
 
+            <label className="campus-field">Expiry (WAT)
+              <input type="datetime-local" required={form.kind === 'Examination reminder'} value={form.expires_at} onChange={e => edit('expires_at', e.target.value)} />
+            </label>
+            <label className="campus-field">Notification image
+              <select value={form.image} onChange={e => edit('image', e.target.value)}>
+                <option value="">None</option>
+                <option value="/branding/campus/social.png">MELNEST Campus</option>
+              </select>
+            </label>
             <AudienceGroups
               value={audiences}
               onChange={a => {
@@ -319,6 +347,8 @@ export default function NotificationCentre() {
               </label>
             )}
 
+            {!audiences.length && /^[a-f0-9]{64}$/.test(form.device_id) && <button type="button" disabled={busy}
+              onClick={() => void action({ action: 'test', device_id: form.device_id })}>Send test notification to selected device</button>}
             {preview && (
               <section className="ads-task-editor" aria-label="Notification preview and audience confirmation">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.5rem' }}>
@@ -398,9 +428,12 @@ export default function NotificationCentre() {
                     <p style={{ margin: 0, fontSize: '.8rem', color: 'var(--text2)' }}>
                       Targeted: <strong>{s?.targeted ?? 0}</strong> · Attempts: <strong>{s?.attempts ?? 0}</strong> · Push Accepted: <strong>{s?.accepted ?? 0}</strong> · Pending: <strong>{s?.remaining ?? 0}</strong> · Failed: <strong>{s?.failed ?? 0}</strong> · Expired: <strong>{s?.expired ?? 0}</strong> · Inbox Reads: <strong>{s?.read_count ?? 0}</strong>
                     </p>
+                    <p>Awaiting retry: {s?.temporary ?? 0} · Device display reports: {s?.shown ?? 0} · Notification clicks reported: {s?.clicked ?? 0}</p>
+                    {isScheduled && item.event_key.startsWith('admin:') && <button disabled={busy} onClick={() => void action({ action: 'cancel', id: item.id })}>Cancel scheduled notification</button>}
+                    {!!s?.failed && <button disabled={busy} onClick={() => void action({ action: 'retry', id: item.id })}>Retry eligible failures</button>}
                     {s?.last_failure != null && (
                       <p style={{ margin: 0, fontSize: '.78rem', color: 'var(--text3)' }}>
-                        Last provider response: {s.last_failure || 'network/timeout error'}
+                        Provider failure code: {s.last_failure || 'network/timeout error'}
                       </p>
                     )}
                   </article>

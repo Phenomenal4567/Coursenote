@@ -1,31 +1,20 @@
 import { useEffect, useState } from 'react'
+import { campusWorker } from '../lib/pwa'
 import Link from 'next/link'
 import { campusFetch } from '../lib/campus-client'
 
 const DISMISS_KEY = 'melnest.push-prompt-dismissed-until'
 const DISMISS_MS = 7 * 24 * 60 * 60 * 1000
 
-function urlBase64ToUint8Array(base64String: string): Uint8Array {
-  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
-  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
-  const rawData = window.atob(base64)
-  const out = new Uint8Array(rawData.length)
-  for (let i = 0; i < rawData.length; ++i) out[i] = rawData.charCodeAt(i)
-  return out
-}
-
 export default function PushOptInBanner() {
-  const [mode, setMode] = useState<'hidden' | 'prompt' | 'ios-install' | 'done'>('hidden')
-  const [publicKey, setPublicKey] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [feedback, setFeedback] = useState('')
+  const [mode, setMode] = useState<'hidden' | 'prompt' | 'ios-install'>('hidden')
 
   useEffect(() => {
     let active = true
     async function inspect() {
       try {
         const until = Number(localStorage.getItem(DISMISS_KEY) || 0)
-        if (until > Date.now()) return
+        if (until > Date.now() || localStorage.getItem('campus.push.intent') === 'off') return
       } catch {}
 
       const ua = navigator.userAgent || ''
@@ -55,14 +44,12 @@ export default function PushOptInBanner() {
       const config = await campusFetch<{ publicKey: string | null; subscribed: boolean }>('/api/campus/push')
       if (!active || !config.publicKey) return
 
-      await navigator.serviceWorker.register('/sw.js', { scope: '/' })
-      const reg = await navigator.serviceWorker.ready
+      const reg = await campusWorker()
       const existing = await reg.pushManager.getSubscription()
       if (!active) return
 
       if (Notification.permission === 'granted' && existing && config.subscribed) return
 
-      setPublicKey(config.publicKey)
       setMode('prompt')
     }
 
@@ -79,55 +66,7 @@ export default function PushOptInBanner() {
     setMode('hidden')
   }
 
-  async function enablePush() {
-    if (busy || !publicKey) return
-    setBusy(true)
-    setFeedback('')
-    try {
-      const permission = await Notification.requestPermission()
-      if (permission !== 'granted') {
-        setFeedback(
-          permission === 'denied'
-            ? 'Notifications were blocked. You can allow them anytime in browser site settings.'
-            : 'Permission dismissed. You can enable notifications anytime from Settings.'
-        )
-        return
-      }
-
-      await navigator.serviceWorker.register('/sw.js', { scope: '/' })
-      const reg = await navigator.serviceWorker.ready
-      const existing = await reg.pushManager.getSubscription()
-      const sub =
-        existing ||
-        (await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(publicKey) as unknown as BufferSource,
-        }))
-
-      await campusFetch('/api/campus/push', {
-        method: 'POST',
-        body: JSON.stringify({ ...sub.toJSON(), preferences: { urgentOnly: false } }),
-      })
-
-      setMode('done')
-    } catch {
-      setFeedback('Could not enable push notifications right now. Try again from the Notifications page.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   if (mode === 'hidden') return null
-
-  if (mode === 'done') {
-    return (
-      <div className="unlock-banner show" style={{ margin: '0 0 1rem' }} role="status">
-        <span>
-          🔔 Push notifications enabled! You&apos;ll receive campus alerts for your academic group even when MELNEST Campus is closed.
-        </span>
-      </div>
-    )
-  }
 
   if (mode === 'ios-install') {
     return (
@@ -161,17 +100,10 @@ export default function PushOptInBanner() {
         <p className="campus-muted" style={{ margin: 0, fontSize: '.84rem' }}>
           Get examination timetables, assignment deadlines, and emergency announcements for your department — even when the app is closed.
         </p>
-        {feedback && (
-          <p role="status" style={{ margin: '.4rem 0 0', fontSize: '.82rem', color: 'var(--accent2)' }}>
-            {feedback}
-          </p>
-        )}
       </div>
       <div className="campus-actions">
-        <button type="button" className="onboarding-btn-primary" disabled={busy} onClick={() => void enablePush()}>
-          {busy ? 'Enabling…' : 'Enable Notifications'}
-        </button>
-        <button type="button" className="onboarding-btn-secondary" disabled={busy} onClick={dismiss}>
+        <Link href="/notifications" className="onboarding-btn-primary">Notification settings</Link>
+        <button type="button" className="onboarding-btn-secondary" onClick={dismiss}>
           Not now
         </button>
       </div>

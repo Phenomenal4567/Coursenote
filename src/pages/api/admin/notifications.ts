@@ -6,6 +6,7 @@ import {
   estimatePushAudience,
   localDestination,
   logAdminAudit,
+  queueDeviceTest,
   pushChannel,
   vapidDetails,
 } from '../../../lib/push-notifications'
@@ -27,15 +28,16 @@ export default campusRoute(
     const channel = pushChannel()
 
     if (req.method === 'GET') {
-      const [noticesRes, statsRes, subsRes] = await Promise.all([
+      const [noticesRes, statsRes, subsRes, countsRes] = await Promise.all([
         sb
           .from('campus_notices')
-          .select('id,kind,priority,title,publish_at,expanded_at,device_id,audiences')
+          .select('id,event_key,kind,priority,title,publish_at,expanded_at,device_id,audiences')
           .eq('channel', channel)
           .order('publish_at', { ascending: false })
           .limit(100),
         sb.rpc('campus_delivery_stats', { p_channel: channel }),
-        sb.from('campus_push_subscriptions').select('id, device_id').eq('channel', channel),
+        sb.from('campus_push_subscriptions').select('id', { count: 'exact', head: true }).eq('channel', channel),
+        sb.rpc('campus_push_counts', { p_channel: channel }),
       ])
 
       if (isMissingSchema(noticesRes.error) || isMissingSchema(subsRes.error)) {
@@ -69,8 +71,9 @@ export default campusRoute(
         read_count: number
         last_failure: number | null
       }>
-      const subs = database(subsRes) || []
-      const distinctDevices = new Set(subs.map((s: { device_id: string }) => s.device_id)).size
+      database(subsRes)
+      database(statsRes)
+      const counts = database(countsRes) as { notice_id: string }[]
 
       const overview = stats.reduce(
         (acc, row) => {
@@ -93,9 +96,9 @@ export default campusRoute(
 
       return res.json({
         items,
-        stats,
-        subscriptions: subs.length,
-        subscribedDevices: distinctDevices,
+        stats: stats.map(s => ({ ...s, ...counts.find(c => c.notice_id === s.notice_id) })),
+        subscriptions: subsRes.count,
+        subscribedDevices: subsRes.count,
         overview,
         configured: Boolean(vapidDetails()),
         migrationRequired: false,
@@ -104,6 +107,26 @@ export default campusRoute(
 
     const b = req.body || {}
 
+    if (b.action === 'cancel') {
+      expectValue(typeof b.id === 'string' && /^[0-9a-f-]{36}$/i.test(b.id), 'Choose a notice.')
+      const cancelled = database(await sb.from('campus_notices').delete()
+        .eq('id', b.id).eq('channel', channel).like('event_key', 'admin:%')
+        .is('expanded_at', null).gt('publish_at', new Date().toISOString()).select('id').maybeSingle())
+      expectValue(cancelled, 'This scheduled notification has already started or cannot be cancelled.', 409)
+      void logAdminAudit('notification.cancel', b.id)
+      return res.json({ cancelled: true })
+    }
+    if (b.action === 'retry') {
+      expectValue(typeof b.id === 'string' && /^[0-9a-f-]{36}$/i.test(b.id), 'Choose a notice.')
+      const retried = database(await sb.rpc('campus_retry_push', { p_channel: channel, p_notice: b.id }))
+      if (retried) await dispatchAfterSave()
+      return res.json({ retried })
+    }
+    if (b.action === 'test') {
+      expectValue(typeof b.device_id === 'string' && /^[a-f0-9]{64}$/.test(b.device_id), 'Choose a test device.')
+      await queueDeviceTest(b.device_id)
+      return res.status(202).json({ queued: true })
+    }
     // Preview / Estimate targeted subscription count without sending
     if (b.action === 'estimate') {
       const device = b.device_id ? field(b.device_id, 64, 'anonymous device reference') : null
@@ -112,7 +135,7 @@ export default campusRoute(
         !device || (/^[a-f0-9]{64}$/.test(device) && !audiences.length),
         'Choose either a device or academic groups.'
       )
-      const estimatedSubscriptions = await estimatePushAudience(audiences, device)
+      const estimatedSubscriptions = await estimatePushAudience(audiences, device, b.priority)
       return res.json({ estimatedSubscriptions })
     }
 
@@ -142,6 +165,11 @@ export default campusRoute(
       'Choose a Campus icon.'
     )
 
+    expectValue(!b.image || b.image === '/branding/campus/social.png', 'Choose a Campus image.')
+    const publishAt = dateValue(b.publish_at) || new Date().toISOString()
+    const expiresAt = dateValue(b.expires_at)
+    expectValue(b.kind !== 'Examination reminder' || expiresAt, 'Choose when this examination reminder expires.')
+    expectValue(!expiresAt || expiresAt > publishAt, 'Expiry must follow publication.')
     const row = {
       event_key: 'admin:' + b.requestId,
       channel,
@@ -151,9 +179,11 @@ export default campusRoute(
       body: field(b.body, 1000, 'message'),
       path: localDestination(b.path),
       icon,
+      image: b.image || null,
       device_id: device,
       audiences,
-      publish_at: dateValue(b.publish_at) || new Date().toISOString(),
+      publish_at: publishAt,
+      expires_at: expiresAt,
     }
 
     database(
