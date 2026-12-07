@@ -3,7 +3,20 @@ import { campusFetch } from './campus-client'
 export type PushConfig = {
   publicKey: string | null
   subscribed: boolean
+  academicGroup?: Record<string, string> | null
+  academicGroupLabel?: string | null
   preferences?: { urgentOnly?: boolean }
+}
+
+function readSavedAcademicProfile(): Record<string, string> | null {
+  try {
+    const raw = localStorage.getItem('melnest.academic-preferences.v1')
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
 }
 
 async function withSubscriptionLock<T>(operation: () => Promise<T>) {
@@ -40,14 +53,19 @@ async function syncCurrentSubscription(reg: ServiceWorkerRegistration, config: P
   }
   sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })
   const urgentOnly = config.subscribed ? !!config.preferences?.urgentOnly : localStorage.getItem('campus.push.urgent') === '1'
-  await campusFetch('/api/campus/push', { ...sub.toJSON(), preferences: { urgentOnly } })
+  const academicProfile = readSavedAcademicProfile()
+  await campusFetch('/api/campus/push', {
+    ...sub.toJSON(),
+    preferences: { urgentOnly },
+    ...(academicProfile ? { academicProfile } : {}),
+  })
   localStorage.setItem('campus.push.urgent', urgentOnly ? '1' : '0')
   localStorage.setItem('campus.push.intent', 'on')
   localStorage.setItem('campus.push.verified', new Date().toISOString())
 }
 
-export async function reconcilePush() {
-  if (['/notifications','/preferences'].includes(location.pathname) || location.pathname.startsWith('/admin') || !('Notification' in window) ||
+export async function reconcilePush(force = false) {
+  if ((!force && ['/notifications', '/preferences'].includes(location.pathname)) || location.pathname.startsWith('/admin') || !('Notification' in window) ||
       !('serviceWorker' in navigator) || !('PushManager' in window) ||
       localStorage.getItem('campus.push.intent') === 'off') return
   if (Notification.permission !== 'granted') {

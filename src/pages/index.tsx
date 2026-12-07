@@ -13,7 +13,6 @@ import OnboardingWizard, { persistLocalProfile, readLocalProfile } from '../comp
 import AcademicSummaryHeader from '../components/dashboard/AcademicSummaryHeader'
 import AnnouncementsSection from '../components/dashboard/AnnouncementsSection'
 import PushOptInBanner from '../components/PushOptInBanner'
-import DashboardSlot from '../components/dashboard/DashboardSlot'
 
 import { supabaseAdmin, type AgendaItem, type Course } from '../lib/supabase'
 import { brand } from '../lib/brand'
@@ -425,10 +424,6 @@ export default function Home({
                 </div>
               )}
             </section>
-
-            {/* Prepared Extension Slots for Phases 6 & 7 (render null until active) */}
-            <DashboardSlot title="Active Polls" />
-            <DashboardSlot title="Unread Notifications" />
           </div>
         )}
       </main>
@@ -480,9 +475,13 @@ export const getServerSideProps: GetServerSideProps = async ({ req, res }) => {
     const { device, profile } = await loadStudentProfile(req, res, catalogue)
     const agendaRes = await agendaForDevice(device, 1, 6, '').catch(() => ({ updates: [] as AgendaItem[] }))
 
+    const visibleCourses = (courses || []).filter(
+      (c: Course & { archived?: boolean; visible?: boolean }) => c.archived !== true && c.visible !== false
+    )
+
     return {
       props: {
-        initialCourses: courses || [],
+        initialCourses: visibleCourses,
         initialAgenda: agendaRes.updates || [],
         alertMessage: alert?.message ?? null,
         catalogue,

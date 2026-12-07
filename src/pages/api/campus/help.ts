@@ -4,7 +4,7 @@ import { requestCategories, requestStates } from '../../../lib/campus-content'
 import { verifyAdminToken } from '../../../lib/auth'
 import { supabaseAdmin } from '../../../lib/supabase'
 import { logAdminAudit, notifyDevice } from '../../../lib/push-notifications'
-import { enforceStudentFeature } from '../../../lib/platform-settings'
+import { enforceStudentFeature, loadPlatformConfig } from '../../../lib/platform-settings'
 
 const MISSING_CODES = new Set(['PGRST202', 'PGRST205', '42883', '42P01'])
 
@@ -199,7 +199,7 @@ export default campusRoute(['GET', 'POST', 'DELETE'], async (req, res) => {
         p_body: cleanBody,
       })
     )
-    const profile = await profileFor(device)
+    const [profile, platformCfg] = await Promise.all([profileFor(device), loadPlatformConfig()])
     const audienceSnap: Record<string, string> = {}
     if (profile?.university_id) audienceSnap.university_id = profile.university_id
     if (profile?.college_id) audienceSnap.college_id = profile.college_id
@@ -207,9 +207,22 @@ export default campusRoute(['GET', 'POST', 'DELETE'], async (req, res) => {
     if (profile?.programme_id) audienceSnap.programme_id = profile.programme_id
     if (profile?.level) audienceSnap.level = profile.level
 
+    const autoReply = platformCfg.helpAutoReply.trim()
+    if (autoReply) {
+      await sb.from('campus_messages').insert({
+        request_id: createdId,
+        staff: true,
+        body: autoReply,
+      })
+    }
+
     await sb
       .from('campus_requests')
-      .update({ audience: audienceSnap, admin_unread: true, student_unread: false })
+      .update({
+        audience: audienceSnap,
+        admin_unread: true,
+        student_unread: Boolean(autoReply),
+      })
       .eq('id', createdId)
 
     void logAdminAudit('help.student_submitted', String(createdId), { category })

@@ -119,10 +119,11 @@ function subscriptionFixture({ intent = 'on', subscribed = true, expired = false
   const exports = {}
   const config = { publicKey: vapid.publicKey, subscribed, preferences: { urgentOnly: true } }
   const api = { campusFetch: async (_, body) => { if (body) writes.push(body); return config } }
+  const academics = { ACADEMIC_PREF_STORAGE_KEY: 'melnest.academic-preferences.v1' }
   runInNewContext(ts.transpile(readFileSync('src/lib/push-client.ts', 'utf8'), {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
   }), {
-    exports, require: () => api, atob, navigator: {}, Notification: { permission: 'granted' },
+    exports, require: id => (id === './academics' ? academics : api), atob, navigator: {}, Notification: { permission: 'granted' },
     localStorage: { getItem: key => memory.get(key), setItem: (key, value) => memory.set(key, value) },
   })
   return { reg, exports, writes, memory, counts: () => [removed, created] }
@@ -161,4 +162,72 @@ test('signed receipts are bound to both notice and subscription', () => {
   assert.equal(exports.validPushReceipt(other, subscription, signature, 'secret'), false)
   assert.equal(exports.validPushReceipt(notice, subscription, signature, 'other-secret'), false)
   assert.equal(exports.validPushReceipt(notice, subscription, 'bad', 'secret'), false)
+})
+
+test('vapidDetails falls back to NEXT_PUBLIC_VAPID_PUBLIC_KEY and default RFC 8292 mailto subject', () => {
+  const exports = {}
+  runInNewContext(senderScript, {
+    exports,
+    require: () => ({}),
+    URL,
+    Buffer,
+    process: {
+      env: {
+        NEXT_PUBLIC_VAPID_PUBLIC_KEY: vapid.publicKey,
+        VAPID_PRIVATE_KEY: vapid.privateKey,
+      },
+    },
+  })
+  const details = exports.vapidDetails()
+  assert.ok(details)
+  assert.equal(details.publicKey, vapid.publicKey)
+  assert.equal(details.subject, 'mailto:campus@melnest.com.ng')
+})
+
+test('academic preferences in localStorage are synced to push backend on subscription save', async () => {
+  const fixture = subscriptionFixture({ subscribed: false })
+  const savedProfile = {
+    university_id: 'lasustech',
+    college_id: 'lasustech-coet',
+    department_id: 'lasustech-coet-computer-engineering',
+    level: '200',
+  }
+  fixture.memory.set('melnest.academic-preferences.v1', JSON.stringify(savedProfile))
+  await fixture.exports.syncPush(fixture.reg, true)
+  assert.equal(JSON.stringify(fixture.writes[0].academicProfile), JSON.stringify(savedProfile))
+})
+
+test('service worker pushsubscriptionchange renews cleanly without Notification global in worker scope', async () => {
+  const listeners = {}, posts = []
+  const renewedSub = { toJSON: () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/new', keys }) }
+  const self = {
+    addEventListener: (name, cb) => { listeners[name] = cb },
+    location: { origin },
+    navigator: {},
+    registration: {
+      pushManager: { subscribe: async () => renewedSub },
+      showNotification: async () => {},
+    },
+    clients: { matchAll: async () => [], openWindow: async () => {} },
+  }
+  runInNewContext(workerScript, {
+    self,
+    URL,
+    atob,
+    Uint8Array,
+    fetch: async (_url, init) => {
+      if (!init) return { ok: true, json: async () => ({ publicKey: vapid.publicKey }) }
+      posts.push(JSON.parse(init.body))
+      return { ok: true, json: async () => ({ ok: true }) }
+    },
+  })
+  let work
+  listeners.pushsubscriptionchange({
+    oldSubscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/old', options: {} },
+    waitUntil: p => { work = p },
+  })
+  await work
+  assert.equal(posts.length, 1)
+  assert.equal(posts[0].previousEndpoint, 'https://fcm.googleapis.com/fcm/send/old')
+  assert.equal(posts[0].endpoint, 'https://fcm.googleapis.com/fcm/send/new')
 })

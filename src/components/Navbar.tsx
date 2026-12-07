@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
 import BrandMark from './BrandMark'
@@ -8,6 +8,7 @@ import { usePlatformStatus } from './MaintenanceGate'
 
 interface NavItem {
   label: string
+  mobileLabel?: string
   href: string
   path: string
   match?: (pathname: string) => boolean
@@ -17,43 +18,44 @@ const allPages: (NavItem & { enabled: boolean })[] = [
   {
     label: 'Home',
     href: '/',
-    path: 'm3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z',
+    path: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.2v-6.2a.8.8 0 0 0-.8-.8h-4a.8.8 0 0 0-.8.8V21H4a1 1 0 0 1-1-1z',
     enabled: true,
     match: p => p === '/',
   },
   {
     label: 'Materials',
     href: '/materials',
-    path: 'M3 5c3-1 6-1 9 1 3-2 6-2 9-1v14c-3-1-6-1-9 1-3-2-6-2-9-1zM12 6v14',
+    path: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16.5a1.5 1.5 0 0 1-1.5 1.5H6.5A2.5 2.5 0 0 1 4 18.5v-13Zm0 13A2.5 2.5 0 0 1 6.5 16H20',
     enabled: CAMPUS_FEATURES.materials,
     match: p => p === '/materials',
   },
   {
     label: 'Agenda',
     href: '/agenda',
-    path: 'M3.5 6.5h17v14h-17zM7 3v6m10-6v6M4 11.5h16',
+    path: 'M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19.5v-13ZM8 3v3.5M16 3v3.5M4 10.5h16',
     enabled: CAMPUS_FEATURES.agenda,
     match: p => p === '/agenda',
   },
   {
     label: 'Student Voice',
+    mobileLabel: 'Voice',
     href: '/voice',
-    path: 'M21 11a8.5 8.5 0 0 1-9 8.5c-1.1 0-2.2-.2-3.3-.5L3 21l1.7-5A8 8 0 0 1 3 11a9 9 0 0 1 18 0Z',
+    path: 'M21 11.5a8.4 8.4 0 0 1-9 8.4c-1.15 0-2.26-.2-3.3-.58L3 21l1.65-4.85A8.1 8.1 0 0 1 3 11.5C3 6.8 7.03 3 12 3s9 3.8 9 8.5Z',
     enabled: CAMPUS_FEATURES.studentVoice,
-    match: p => p === '/voice',
+    match: p => p === '/voice' || p === '/help',
   },
   {
     label: 'More',
     href: '/more',
-    path: 'M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z',
+    path: 'M4.5 4.5h6v6h-6v-6Zm9 0h6v6h-6v-6Zm-9 9h6v6h-6v-6Zm9 0h6v6h-6v-6Z',
     enabled: CAMPUS_FEATURES.more,
-    match: p => ['/more', '/preferences', '/install', '/about', '/exam'].includes(p),
+    match: p => ['/more', '/preferences', '/install', '/about', '/exam', '/privacy', '/terms', '/guidelines'].includes(p),
   },
 ]
 
 const pages = allPages.filter(p => p.enabled)
 
-function Icon({ path }: { path: string }) {
+function Icon({ path, active = false }: { path: string; active?: boolean }) {
   return (
     <svg
       aria-hidden="true"
@@ -62,9 +64,10 @@ function Icon({ path }: { path: string }) {
       fill="none"
       viewBox="0 0 24 24"
       stroke="currentColor"
-      strokeWidth="1.75"
+      strokeWidth={active ? '2.05' : '1.75'}
       strokeLinecap="round"
       strokeLinejoin="round"
+      className="campus-nav-icon"
     >
       <path d={path} />
     </svg>
@@ -76,6 +79,7 @@ export default function Navbar() {
   const platform = usePlatformStatus()
   const [theme, setTheme] = useState('light')
   const [unreadCount, setUnreadCount] = useState(0)
+  const [keyboardOpen, setKeyboardOpen] = useState(false)
 
   const visiblePages = pages.filter(p => {
     if (p.href === '/materials') return platform.features.materials
@@ -91,6 +95,50 @@ export default function Navbar() {
     const observer = new MutationObserver(current)
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     return () => observer.disconnect()
+  }, [])
+
+  // Hide mobile floating dock cleanly when virtual keyboard opens on touch viewports
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const isEditable = (el: Element | null) => {
+      if (!el) return false
+      const tag = el.tagName
+      if (tag === 'TEXTAREA' || tag === 'SELECT') return true
+      if (tag === 'INPUT') {
+        const type = (el as HTMLInputElement).type
+        return !['checkbox', 'radio', 'button', 'submit', 'file', 'range'].includes(type)
+      }
+      return (el as HTMLElement).isContentEditable
+    }
+
+    let focusTimer: ReturnType<typeof setTimeout> | undefined
+    const checkViewport = () => {
+      const mobileViewport = window.matchMedia('(max-width: 54rem)').matches
+      if (!mobileViewport) {
+        setKeyboardOpen(false)
+        return
+      }
+      const vv = window.visualViewport
+      const shrunk = vv ? vv.height < window.innerHeight * 0.78 : false
+      const focusedEditable = isEditable(document.activeElement)
+      const coarsePointer = window.matchMedia('(pointer: coarse)').matches
+      setKeyboardOpen(shrunk || (coarsePointer && focusedEditable))
+    }
+
+    const onFocusChange = () => {
+      clearTimeout(focusTimer)
+      focusTimer = setTimeout(checkViewport, 60)
+    }
+
+    window.visualViewport?.addEventListener('resize', checkViewport)
+    document.addEventListener('focusin', onFocusChange)
+    document.addEventListener('focusout', onFocusChange)
+    return () => {
+      clearTimeout(focusTimer)
+      window.visualViewport?.removeEventListener('resize', checkViewport)
+      document.removeEventListener('focusin', onFocusChange)
+      document.removeEventListener('focusout', onFocusChange)
+    }
   }, [])
 
   useEffect(() => {
@@ -138,6 +186,10 @@ export default function Navbar() {
     }
   }
 
+  const activeIndex = visiblePages.findIndex(page =>
+    page.match ? page.match(pathname) : pathname === page.href
+  )
+
   return (
     <header className="campus-header">
       <div className="campus-header-inner">
@@ -145,13 +197,36 @@ export default function Navbar() {
           <BrandMark />
         </Link>
 
-        <nav className="campus-nav" aria-label="Campus navigation">
+        <nav
+          className="campus-nav"
+          aria-label="Campus navigation"
+          data-keyboard-open={keyboardOpen ? 'true' : undefined}
+          style={
+            {
+              '--tab-count': Math.max(visiblePages.length, 1),
+              '--active-index': activeIndex >= 0 ? activeIndex : 0,
+            } as CSSProperties
+          }
+        >
+          <span
+            className={`campus-nav-glider${activeIndex >= 0 ? ' visible' : ''}`}
+            aria-hidden="true"
+          />
           {visiblePages.map(page => {
             const active = page.match ? page.match(pathname) : pathname === page.href
             return (
-              <Link href={page.href} key={page.href} aria-current={active ? 'page' : undefined}>
-                <Icon path={page.path} />
-                <span>{page.label}</span>
+              <Link
+                href={page.href}
+                key={page.href}
+                aria-current={active ? 'page' : undefined}
+                aria-label={page.label}
+                className={`campus-nav-item${active ? ' active' : ''}`}
+              >
+                <span className="campus-nav-icon-wrap">
+                  <Icon path={page.path} active={active} />
+                </span>
+                <span className="campus-nav-label-desktop">{page.label}</span>
+                <span className="campus-nav-label-mobile">{page.mobileLabel || page.label}</span>
               </Link>
             )
           })}

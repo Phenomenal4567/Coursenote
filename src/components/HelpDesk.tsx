@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/router'
+import AdminSkeleton from './AdminSkeleton'
+import { useConfirm } from './ConfirmDialog'
 import { campusFetch, useCampus } from '../lib/campus-client'
 import { requestCategories, requestStates } from '../lib/campus-content'
 import { formatLagosDateTime } from '../lib/agenda'
@@ -7,6 +9,7 @@ import type { AcademicCatalogue } from '../lib/academics'
 
 export default function HelpDesk({ admin = false }: { admin?: boolean }) {
   const router = useRouter()
+  const { confirm, confirmDialog } = useConfirm()
   const base = '/api/campus/help?admin=' + (admin ? '1' : '0')
 
   const [id, setId] = useState('')
@@ -43,12 +46,14 @@ export default function HelpDesk({ admin = false }: { admin?: boolean }) {
   const { data: catalogue } = useCampus<AcademicCatalogue>(admin ? '/api/academics' : '')
 
   const current = detail.data?.thread?.id === id ? detail.data : null
+  const threadId = current?.thread?.id
+  const threadAdminNotes = current?.thread?.admin_notes
 
   useEffect(() => {
-    if (admin && current?.thread) {
-      setAdminNotes(current.thread.admin_notes || '')
+    if (admin && threadId) {
+      setAdminNotes(threadAdminNotes || '')
     }
-  }, [admin, current?.thread?.id, current?.thread?.admin_notes])
+  }, [admin, threadId, threadAdminNotes])
 
   async function send(e: React.FormEvent) {
     e.preventDefault()
@@ -99,7 +104,14 @@ export default function HelpDesk({ admin = false }: { admin?: boolean }) {
 
   async function updateRequest(patch: { status?: string; category?: string; admin_notes?: string }) {
     if (!id) return
-    if (patch.status === 'archived' && !confirm('Archive this request?')) return
+    if (patch.status === 'archived') {
+      const ok = await confirm({
+        title: 'Archive Request',
+        message: 'Archive this student request? It will be closed for new student replies.',
+        confirmLabel: 'Archive Request',
+      })
+      if (!ok) return
+    }
     setBusy(true)
     setNote('')
     try {
@@ -119,7 +131,13 @@ export default function HelpDesk({ admin = false }: { admin?: boolean }) {
 
   async function deleteRequest() {
     if (!id || !admin) return
-    if (!confirm('Permanently delete this spam/abusive request and all its messages?')) return
+    const ok = await confirm({
+      title: 'Delete Spam Request',
+      message: 'Permanently delete this spam or abusive request and all its messages? This cannot be undone.',
+      confirmLabel: 'Delete Request',
+      danger: true,
+    })
+    if (!ok) return
     setBusy(true)
     try {
       await campusFetch(`${base}&id=${encodeURIComponent(id)}`, { method: 'DELETE' })
@@ -137,17 +155,21 @@ export default function HelpDesk({ admin = false }: { admin?: boolean }) {
 
   return (
     <>
-      <p className="campus-muted" style={{ marginTop: 0 }}>
-        {admin
-          ? 'Review private student requests, respond with optional files, add private staff notes, and track resolution times.'
-          : 'Request lecture notes, past questions, report broken links, or ask campus administrators directly. Conversations are strictly private between this browser and administrators — no account required.'}
-      </p>
+      {confirmDialog}
+
+      {!admin && (
+        <p className="campus-muted" style={{ marginTop: 0 }}>
+          Request lecture notes, past questions, report broken links, or ask campus administrators directly. Conversations are strictly private between this browser and administrators — no account required.
+        </p>
+      )}
 
       {list.data?.migrationPending && (
-        <div className="dash-empty-box" role="status" style={{ marginBottom: '1rem', textAlign: 'left' }}>
+        <div className="admin-banner warn" role="status">
           <strong>Database migration pending:</strong> Apply <code>prisma/campus-platform.sql</code> in Supabase SQL Editor to enable Help &amp; Requests persistence.
         </div>
       )}
+
+      {admin && !list.data && !list.error && <AdminSkeleton cards={6} rows={4} />}
 
       {/* Admin Analytics Overview */}
       {admin && analytics && (
@@ -431,7 +453,7 @@ export default function HelpDesk({ admin = false }: { admin?: boolean }) {
                     )}
                     <button
                       type="button"
-                      className="onboarding-btn-secondary"
+                      className="btn-danger"
                       disabled={busy}
                       onClick={() => void deleteRequest()}
                     >

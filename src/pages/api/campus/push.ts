@@ -1,27 +1,34 @@
-import { campusRoute, database, expectValue, profileFor } from '../../../lib/campus-api'
+import { campusRoute, database, expectValue } from '../../../lib/campus-api'
 import { campusDevice } from '../../../lib/campus-session'
 import { queueDeviceTest, pushChannel, pushEndpoint, vapidDetails } from '../../../lib/push-notifications'
 import { supabaseAdmin } from '../../../lib/supabase'
 import { rateLimit } from '../../../lib/rateLimit'
 import { downloadIp } from '../../../lib/download-access'
 import { enforceStudentFeature } from '../../../lib/platform-settings'
+import { describeProfile, readProfile, validSelection } from '../../../lib/academics'
+import { loadAcademicCatalogue, loadStudentProfile, saveStudentProfile } from '../../../lib/academics-server'
 
 const MISSING_CODES = new Set(['PGRST205', '42P01'])
 
 export default campusRoute(['GET', 'POST', 'PATCH', 'DELETE'], async (req, res) => {
-  if (!(await enforceStudentFeature(res, 'notifications'))) return
+  const isAdminOrigin = typeof req.headers.referer === 'string' && /\/admin(\/|$)/.test(req.headers.referer)
+  if (!isAdminOrigin && !(await enforceStudentFeature(res, 'notifications'))) return
+
   const device = campusDevice(req, res)
   const channel = pushChannel()
   const vapid = vapidDetails()
   const sb = supabaseAdmin()
 
   if (req.method === 'GET') {
-    const query = await sb
-      .from('campus_push_subscriptions')
-      .select('id, preferences')
-      .eq('device_id', device)
-      .eq('channel', channel)
-      .maybeSingle()
+    const [{ catalogue }, query] = await Promise.all([
+      loadAcademicCatalogue(),
+      sb
+        .from('campus_push_subscriptions')
+        .select('id, preferences')
+        .eq('device_id', device)
+        .eq('channel', channel)
+        .maybeSingle(),
+    ])
 
     if (query.error && MISSING_CODES.has((query.error as { code?: string }).code || '')) {
       return res.json({
@@ -32,11 +39,20 @@ export default campusRoute(['GET', 'POST', 'PATCH', 'DELETE'], async (req, res) 
       })
     }
 
+    const { profile } = await loadStudentProfile(req, res, catalogue)
+    const summary = describeProfile(catalogue, profile)
+    const academicGroupLabel = profile
+      ? [summary.collegeCode || summary.college, summary.department, summary.level ? `${summary.level} Level` : '']
+          .filter(Boolean)
+          .join(' · ')
+      : null
+
     const current = database(query)
     return res.json({
       publicKey: vapid?.publicKey || null,
       subscribed: Boolean(current),
-      academicGroup: await profileFor(device),
+      academicGroup: profile,
+      academicGroupLabel,
       preferences: current?.preferences || { urgentOnly: false },
     })
   }
@@ -59,7 +75,8 @@ export default campusRoute(['GET', 'POST', 'PATCH', 'DELETE'], async (req, res) 
       .update({ preferences: { urgentOnly }, updated_at: new Date().toISOString() })
       .eq('device_id', device)
       .eq('channel', channel)
-      .select('id').maybeSingle()
+      .select('id')
+      .maybeSingle()
     expectValue(database(upd), 'Repair your subscription before saving preferences.', 409)
     return res.json({ ok: true, preferences: { urgentOnly } })
   }
@@ -69,6 +86,7 @@ export default campusRoute(['GET', 'POST', 'PATCH', 'DELETE'], async (req, res) 
     await queueDeviceTest(device)
     return res.status(202).json({ queued: true })
   }
+
   const sub = req.body || {}
   expectValue(
     pushEndpoint(sub.endpoint) &&
@@ -80,14 +98,43 @@ export default campusRoute(['GET', 'POST', 'PATCH', 'DELETE'], async (req, res) 
     'Unsupported push subscription.'
   )
 
+  // Background pushsubscriptionchange rotation: match by channel + previousEndpoint so headless
+  // service worker renewals succeed even when cookies are omitted by the browser push agent.
   if (sub.previousEndpoint) {
     expectValue(pushEndpoint(sub.previousEndpoint), 'Invalid previous subscription.')
-    const updated = database(await sb.from('campus_push_subscriptions')
-      .update({ endpoint: sub.endpoint, keys: { auth: sub.keys.auth, p256dh: sub.keys.p256dh }, updated_at: new Date().toISOString() })
-      .eq('device_id',device).eq('channel',channel).eq('endpoint',sub.previousEndpoint).select('id').maybeSingle())
+    const updated = database(
+      await sb
+        .from('campus_push_subscriptions')
+        .update({
+          endpoint: sub.endpoint,
+          keys: { auth: sub.keys.auth, p256dh: sub.keys.p256dh },
+          updated_at: new Date().toISOString(),
+        })
+        .eq('channel', channel)
+        .eq('endpoint', sub.previousEndpoint)
+        .select('id')
+        .maybeSingle()
+    )
     expectValue(updated, 'Reopen notification settings to synchronize.', 409)
     return res.json({ ok: true })
   }
+
+  // Ensure the device's academic preferences are synchronized in campus_profiles alongside the subscription
+  try {
+    const { catalogue } = await loadAcademicCatalogue()
+    const clientProfile = readProfile(sub.academicProfile)
+    const { profile: existingProfile } = await loadStudentProfile(req, res, catalogue)
+    if (
+      clientProfile &&
+      validSelection(catalogue, clientProfile) &&
+      (!existingProfile || JSON.stringify(existingProfile) !== JSON.stringify(clientProfile))
+    ) {
+      await saveStudentProfile(req, res, clientProfile, catalogue)
+    }
+  } catch {
+    /* Non-blocking profile sync so subscription registration always succeeds. */
+  }
+
   const urgentOnly = sub.preferences?.urgentOnly === true
 
   database(

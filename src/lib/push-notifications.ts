@@ -14,10 +14,26 @@ export function pushChannel() {
   )
 }
 
+function resolveVapidSubject(): string {
+  const raw = (process.env.VAPID_SUBJECT || '').trim()
+  if (/^(mailto:[^\s@]+@[^\s@]+\.[^\s@]+|https:\/\/[^\s/$.?#].[^\s]*)$/i.test(raw)) {
+    return raw
+  }
+  try {
+    const site = new URL(process.env.NEXT_PUBLIC_SITE_URL || '')
+    if (site.protocol === 'https:' && !site.username && !site.password) {
+      return site.origin
+    }
+  } catch {
+    /* Fall back to canonical Melnest mailto contact for localhost/dev environments. */
+  }
+  return 'mailto:campus@melnest.com.ng'
+}
+
 export function vapidDetails() {
-  const publicKey = process.env.VAPID_PUBLIC_KEY
-  const privateKey = process.env.VAPID_PRIVATE_KEY
-  const subject = process.env.VAPID_SUBJECT
+  const publicKey = (process.env.VAPID_PUBLIC_KEY || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || '').trim()
+  const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim()
+  const subject = resolveVapidSubject()
   return publicKey && privateKey && subject ? { publicKey, privateKey, subject } : null
 }
 
@@ -107,7 +123,7 @@ async function deliver(d: Delivery, vapid: NonNullable<ReturnType<typeof vapidDe
     const declarative = origin ? JSON.stringify({
       ...classic, web_push: 8030,
       notification: { title, body, icon, image, tag: d.notice_id, navigate: new URL(path, origin).href,
-        data: { id: d.notice_id, category: d.kind, receipt } },
+        data: { id: d.notice_id, path, category: d.kind, receipt } },
     }) : null
     const payload = declarative && Buffer.byteLength(declarative) <= 3900 ? declarative : JSON.stringify(classic)
     const result = await sendNotification(
@@ -117,7 +133,7 @@ async function deliver(d: Delivery, vapid: NonNullable<ReturnType<typeof vapidDe
         vapidDetails: vapid,
         TTL: ttl,
         topic: d.notice_id.replace(/-/g, '').slice(0, 32),
-        timeout: 3500,
+        timeout: 8000,
         urgency: d.priority === 'low' ? 'low' : d.priority === 'important' || d.priority === 'urgent' ? 'high' : 'normal',
       }
     )

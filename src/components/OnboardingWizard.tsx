@@ -20,6 +20,9 @@ export function persistLocalProfile(profile: AcademicProfile) {
   } catch {
     /* Server cookie & database still persist preferences. */
   }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('campus:profile-updated', { detail: profile }))
+  }
 }
 
 export function readLocalProfile(): AcademicProfile | null {

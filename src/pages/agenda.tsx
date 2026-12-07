@@ -6,6 +6,7 @@ import { GetServerSideProps } from 'next'
 import { useRouter } from 'next/router'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
+import { useConfirm } from '../components/ConfirmDialog'
 import type { AgendaItem } from '../lib/supabase'
 import { agendaForDevice } from '../lib/agenda-publication'
 import { campusDevice } from '../lib/campus-session'
@@ -37,6 +38,7 @@ export default function AgendaPage({
   isAdmin,
 }: Props) {
   const router = useRouter()
+  const { confirm, confirmDialog } = useConfirm()
   const [updates, setUpdates] = useState<AgendaItem[]>(initialUpdates)
   useEffect(() => setUpdates(initialUpdates), [initialUpdates])
   const [search, setSearch] = useState((router.query.q as string) || '')
@@ -91,6 +93,9 @@ export default function AgendaPage({
           title: editForm.title.trim(),
           message: editForm.message.trim(),
           event_date: isoDate,
+          category: editModalItem.category,
+          priority: editModalItem.priority,
+          pinned: editModalItem.pinned,
         }),
       })
 
@@ -111,13 +116,13 @@ export default function AgendaPage({
   }
 
   async function handleDelete(id: string, title: string) {
-    if (
-      !confirm(
-        `Delete update "${title}"?\n\nThis cannot be undone and will immediately remove it from the public School Agenda.`
-      )
-    ) {
-      return
-    }
+    const ok = await confirm({
+      title: 'Delete School Update',
+      message: `Delete "${title}"? This cannot be undone and will immediately remove it from the public School Agenda.`,
+      confirmLabel: 'Delete Update',
+      danger: true,
+    })
+    if (!ok) return
 
     try {
       const res = await fetch(`/api/admin/agenda?id=${id}`, {
@@ -214,6 +219,7 @@ export default function AgendaPage({
       </Head>
 
       <Navbar />
+      {confirmDialog}
 
       <main className="agenda-page-main">
         {/* ADMIN NOTIFICATION TOAST */}
@@ -606,8 +612,8 @@ export default function AgendaPage({
                 marginBottom: '1.25rem',
               }}
             >
-              <h2 style={{ fontFamily: 'Clash Display, sans-serif', fontSize: '1.25rem', fontWeight: 700 }}>
-                ✏️ Edit School Update
+              <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.2rem', fontWeight: 700 }}>
+                Edit School Update
               </h2>
               <button
                 type="button"

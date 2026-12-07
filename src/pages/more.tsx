@@ -162,22 +162,42 @@ export default function MorePage() {
 
         <section className="more-group" aria-labelledby="more-info-heading">
           <h2 id="more-info-heading" className="more-group-title">
-            About &amp; Privacy
+            About &amp; Legal
           </h2>
           <div className="more-list">
             <Link href="/about" className="more-row">
               <div>
                 <strong>About {brand.name}</strong>
-                <span>{brand.attribution} · Privacy &amp; anonymous storage info</span>
+                <span>{brand.attribution} · Account-free architecture &amp; offline design</span>
+              </div>
+              <span className="more-chevron" aria-hidden="true">›</span>
+            </Link>
+
+            <Link href="/privacy" className="more-row">
+              <div>
+                <strong>Privacy Policy</strong>
+                <span>Anonymous device cookies, zero PII collection, and NDPA compliance</span>
+              </div>
+              <span className="more-chevron" aria-hidden="true">›</span>
+            </Link>
+
+            <Link href="/terms" className="more-row">
+              <div>
+                <strong>Terms of Use &amp; Copyright</strong>
+                <span>Acceptable use, institution disclaimer, and takedown reporting</span>
+              </div>
+              <span className="more-chevron" aria-hidden="true">›</span>
+            </Link>
+
+            <Link href="/guidelines" className="more-row">
+              <div>
+                <strong>Community Guidelines</strong>
+                <span>Standards for Student Voice discussions, polls, and Help Desk</span>
               </div>
               <span className="more-chevron" aria-hidden="true">›</span>
             </Link>
           </div>
         </section>
-
-        <p className="more-upcoming-note">
-          Push notifications, Help &amp; Requests, and Student Voice will become available in upcoming updates.
-        </p>
       </div>
     </CampusLayout>
   )

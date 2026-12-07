@@ -3,7 +3,7 @@
 // - Never caches /api/*, /admin/*, private responses, or ad-gated downloads.
 // - Automatically cleans old/legacy caches on activation and supports Phase 6 Web Push.
 
-const CACHE = 'melnest-campus-shell-v3'
+const CACHE = 'melnest-campus-shell-v4'
 const MAX_DYNAMIC_ENTRIES = 80
 const SHELL = [
   '/offline.html',
@@ -128,15 +128,22 @@ self.addEventListener('push', event => {
   const text = (value, fallback) => typeof value === 'string' && value.trim() ? value : fallback
   event.waitUntil(
     (async () => {
-      await self.registration.showNotification(text(notice.title, 'MELNEST Campus'), {
+      const tag = text(meta.id, '')
+      const options = {
         body: text(notice.body, 'Open MELNEST Campus for your latest update.'),
-        tag: text(meta.id, undefined),
         icon: notice.icon === '/branding/campus/icon-512.png' ? notice.icon : '/branding/campus/icon-192.png',
         badge: '/branding/campus/badge-72.png',
-        image: notice.image === '/branding/campus/social.png' ? notice.image : undefined,
         requireInteraction: data.priority === 'urgent',
         data: { path: studentPath(meta.path || notice.navigate), id: meta.id, category: meta.category, receipt: meta.receipt },
-      })
+      }
+      if (tag) {
+        options.tag = tag
+        options.renotify = data.priority === 'urgent'
+      }
+      if (notice.image === '/branding/campus/social.png') {
+        options.image = notice.image
+      }
+      await self.registration.showNotification(text(notice.title, 'MELNEST Campus'), options)
       const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       if (meta.id) await signal(meta.id, 'shown', meta.receipt)
       tabs.forEach(tab => tab.postMessage({ type: 'CAMPUS_INBOX_CHANGED' }))
@@ -161,13 +168,26 @@ async function signal(id, signal, receipt) {
 
 self.addEventListener('pushsubscriptionchange', event => {
   event.waitUntil((async () => {
-    if (!event.oldSubscription || self.Notification.permission !== 'granted') return
-    const sub = event.newSubscription || await self.registration.pushManager.subscribe(event.oldSubscription.options)
-    const result = await fetch('/api/campus/push', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...sub.toJSON(), previousEndpoint: event.oldSubscription.endpoint }),
-    })
-    if (!result.ok) throw new Error('Subscription renewal requires foreground synchronization.')
+    try {
+      const oldSub = event.oldSubscription
+      if (!oldSub) return
+      const sub =
+        event.newSubscription ||
+        (oldSub.options
+          ? await self.registration.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: oldSub.options.applicationServerKey,
+            })
+          : null)
+      if (!sub) return
+      await fetch('/api/campus/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...sub.toJSON(), previousEndpoint: oldSub.endpoint }),
+      })
+    } catch {
+      /* Foreground reconciliation repairs subscription on next launch. */
+    }
   })())
 })
 

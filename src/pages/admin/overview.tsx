@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import AdminShell from '../../components/AdminShell'
+import AdminSkeleton from '../../components/AdminSkeleton'
 import { adminPage } from '../../lib/campus-api'
 import { useCampus } from '../../lib/campus-client'
 import { formatLagosDateTime } from '../../lib/agenda'
@@ -44,26 +45,30 @@ export default function AdminOverviewPage() {
       : 0
 
   return (
-    <AdminShell title="Platform Overview & Analytics">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '.75rem', marginBottom: '1rem' }}>
-        <div className="campus-actions">
-          {(['7', '30', '90', 'all'] as const).map(d => (
-            <button
-              key={d}
-              type="button"
-              className={`ads-preset-btn${days === d ? ' active' : ''}`}
-              onClick={() => setDays(d)}
-            >
-              {d === 'all' ? 'All Time' : `Last ${d} Days`}
-            </button>
-          ))}
-        </div>
+    <AdminShell
+      title="Platform Overview & Analytics"
+      subtitle="Live telemetry across anonymous student cohorts, course downloads, notifications, and campus engagement."
+      actions={
         <button type="button" className="onboarding-btn-secondary" onClick={reload}>
           Refresh Metrics
         </button>
+      }
+    >
+      <div className="campus-actions" style={{ marginBottom: '1rem' }}>
+        {(['7', '30', '90', 'all'] as const).map(d => (
+          <button
+            key={d}
+            type="button"
+            className={`ads-preset-btn${days === d ? ' active' : ''}`}
+            onClick={() => setDays(d)}
+          >
+            {d === 'all' ? 'All Time' : `Last ${d} Days`}
+          </button>
+        ))}
       </div>
 
-      {error && <p role="alert">{error}</p>}
+      {error && <div className="admin-banner error" role="alert">{error}</div>}
+      {!data && !error && <AdminSkeleton cards={6} rows={4} />}
       {data?.migrationsPending && (
         <div className="dash-empty-box" role="status" style={{ marginBottom: '1rem', textAlign: 'left' }}>
           <strong>Note:</strong> Live course materials, downloads, and agenda figures are shown directly from Supabase. Apply <code>prisma/campus-academics.sql</code>, <code>prisma/campus-notifications.sql</code>, and <code>prisma/campus-platform.sql</code> when approved to activate profile, push, request, voice, and campaign telemetry.

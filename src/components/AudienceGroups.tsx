@@ -28,9 +28,9 @@ export default function AudienceGroups({
   }
 
   return (
-    <fieldset style={{ border: '1px solid var(--border)', borderRadius: '.75rem', padding: '.9rem 1rem' }}>
-      <legend style={{ padding: '0 .4rem', fontWeight: 650, fontSize: '.9rem' }}>Audience Targeting</legend>
-      <p style={{ fontSize: '.83rem', color: 'var(--text2)', marginBottom: '.65rem' }}>
+    <fieldset className="audience-fieldset">
+      <legend>Audience Targeting</legend>
+      <p className="audience-summary-text">
         {value.length
           ? `Targeted to: ${describeAudienceGroups(value, data as any)}`
           : 'All universities (visible platform-wide to everyone).'}
@@ -149,8 +149,7 @@ export default function AudienceGroups({
             <div>
               <button
                 type="button"
-                className="btn-secondary"
-                style={{ width: 'auto', padding: '.45rem .8rem', fontSize: '.78rem' }}
+                className="btn-danger"
                 onClick={() => onChange(value.filter((_, n) => n !== i))}
               >
                 Remove group
@@ -160,11 +159,10 @@ export default function AudienceGroups({
         )
       })}
 
-      <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', marginTop: '.5rem' }}>
+      <div className="campus-actions" style={{ marginTop: '.5rem' }}>
         <button
           type="button"
-          className="btn-secondary"
-          style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem' }}
+          className="onboarding-btn-secondary"
           disabled={!data || value.length >= 12}
           onClick={() => {
             if (!data?.universities.length) {
@@ -180,8 +178,7 @@ export default function AudienceGroups({
         {value.length > 0 && (
           <button
             type="button"
-            className="btn-secondary"
-            style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem' }}
+            className="onboarding-btn-secondary"
             onClick={() => onChange([])}
           >
             Target all universities

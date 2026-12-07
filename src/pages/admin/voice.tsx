@@ -1,5 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react'
-import CampusLayout from '../../components/CampusLayout'
+import AdminShell from '../../components/AdminShell'
+import AdminSkeleton from '../../components/AdminSkeleton'
+import { useConfirm } from '../../components/ConfirmDialog'
 import AudienceGroups from '../../components/AudienceGroups'
 import { adminPage, type Audience } from '../../lib/campus-api'
 import { campusFetch, useCampus } from '../../lib/campus-client'
@@ -11,6 +13,7 @@ export const getServerSideProps = adminPage
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 export default function AdminVoicePage() {
+  const { confirm, confirmDialog } = useConfirm()
   const [section, setSection] = useState<'moderation' | 'polls' | 'controls'>('moderation')
   const [statusFilter, setStatusFilter] = useState<string>('pending')
   const [busy, setBusy] = useState(false)
@@ -117,8 +120,24 @@ export default function AdminVoicePage() {
   }
 
   async function moderate(id: string, action: string) {
-    if (action === 'delete' && !confirm('Permanently delete this message?')) return
-    if (action === 'restrict' && !confirm('Restrict this anonymous browser session from posting and voting?')) return
+    if (action === 'delete') {
+      const ok = await confirm({
+        title: 'Delete Discussion Message',
+        message: 'Permanently delete this anonymous student message?',
+        confirmLabel: 'Delete Message',
+        danger: true,
+      })
+      if (!ok) return
+    }
+    if (action === 'restrict') {
+      const ok = await confirm({
+        title: 'Restrict Anonymous Session',
+        message: 'Restrict this anonymous browser session from posting in Student Voice and voting in polls?',
+        confirmLabel: 'Restrict Session',
+        danger: true,
+      })
+      if (!ok) return
+    }
     setBusy(true)
     setMsg(null)
     try {
@@ -199,7 +218,15 @@ export default function AdminVoicePage() {
   }
 
   async function pollAction(id: string, action: string, extra: Record<string, unknown> = {}) {
-    if (action === 'deletePoll' && !confirm('Permanently delete this poll and all its votes?')) return
+    if (action === 'deletePoll') {
+      const ok = await confirm({
+        title: 'Delete Poll',
+        message: 'Permanently delete this poll and all its anonymous votes? This action cannot be undone.',
+        confirmLabel: 'Delete Poll',
+        danger: true,
+      })
+      if (!ok) return
+    }
     setBusy(true)
     setMsg(null)
     try {
@@ -219,27 +246,25 @@ export default function AdminVoicePage() {
   const analytics = data?.analytics
 
   return (
-    <CampusLayout admin title="Student Voice & Polls">
+    <AdminShell
+      title="Student Voice & Polls"
+      subtitle="Moderate anonymous student discussions, publish targeted campus polls, and enforce opening-hour schedules."
+    >
+      {confirmDialog}
+
       {data?.migrationPending && (
-        <div className="dash-empty-box" role="status" style={{ marginBottom: '1rem', textAlign: 'left' }}>
+        <div className="admin-banner warn" role="status">
           <strong>Database migration pending:</strong> Apply <code>prisma/campus-platform.sql</code> in Supabase SQL Editor to enable Student Voice, Polls, Reactions, and Moderation.
         </div>
       )}
 
       {(error || msg) && (
-        <div
-          role="status"
-          style={{
-            padding: '.75rem 1rem',
-            borderRadius: '10px',
-            marginBottom: '1rem',
-            background: error || msg?.kind === 'err' ? 'rgba(220,38,38,.12)' : 'rgba(124,58,237,.12)',
-            border: `1px solid ${error || msg?.kind === 'err' ? 'rgba(220,38,38,.35)' : 'rgba(124,58,237,.35)'}`,
-          }}
-        >
+        <div className={`admin-banner ${error || msg?.kind === 'err' ? 'error' : 'success'}`} role="status">
           {msg?.text || error}
         </div>
       )}
+
+      {!data && !error && <AdminSkeleton cards={5} rows={4} />}
 
       {/* Analytics Overview */}
       {analytics && (
@@ -319,7 +344,7 @@ export default function AdminVoicePage() {
                           <button type="button" className="onboarding-btn-secondary" disabled={busy} onClick={() => void moderate(rep.post_id, 'hide')}>
                             Hide Post
                           </button>
-                          <button type="button" className="onboarding-btn-secondary" disabled={busy} onClick={() => void moderate(rep.post_id, 'restrict')}>
+                          <button type="button" className="btn-danger" disabled={busy} onClick={() => void moderate(rep.post_id, 'restrict')}>
                             Restrict Session
                           </button>
                         </>
@@ -386,10 +411,10 @@ export default function AdminVoicePage() {
                       <button type="button" className="onboarding-btn-secondary" disabled={busy} onClick={() => void moderate(p.id, p.closed ? 'reopen' : 'close')}>
                         {p.closed ? 'Reopen' : 'Close'}
                       </button>
-                      <button type="button" className="onboarding-btn-secondary" disabled={busy} onClick={() => void moderate(p.id, 'restrict')}>
+                      <button type="button" className="btn-danger" disabled={busy} onClick={() => void moderate(p.id, 'restrict')}>
                         Restrict Session
                       </button>
-                      <button type="button" className="onboarding-btn-secondary" disabled={busy} onClick={() => void moderate(p.id, 'delete')}>
+                      <button type="button" className="btn-danger" disabled={busy} onClick={() => void moderate(p.id, 'delete')}>
                         Delete
                       </button>
                     </div>
@@ -550,7 +575,7 @@ export default function AdminVoicePage() {
                         Archive
                       </button>
                     )}
-                    <button type="button" className="onboarding-btn-secondary" disabled={busy} onClick={() => void pollAction(p.id, 'deletePoll')}>
+                    <button type="button" className="btn-danger" disabled={busy} onClick={() => void pollAction(p.id, 'deletePoll')}>
                       Delete
                     </button>
                   </div>
@@ -701,6 +726,6 @@ export default function AdminVoicePage() {
           </div>
         </form>
       )}
-    </CampusLayout>
+    </AdminShell>
   )
 }

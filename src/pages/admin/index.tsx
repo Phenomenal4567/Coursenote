@@ -1,15 +1,29 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Head from 'next/head'
+import Link from 'next/link'
 import { useRouter } from 'next/router'
-import Navbar from '../../components/Navbar'
 import BrandMark from '../../components/BrandMark'
 import { brand } from '../../lib/brand'
 
 export default function AdminLogin() {
   const [password, setPassword] = useState('')
-  const [error, setError]       = useState('')
-  const [loading, setLoading]   = useState(false)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [theme, setTheme] = useState('light')
   const router = useRouter()
+
+  useEffect(() => {
+    setTheme(document.documentElement.dataset.theme || 'light')
+  }, [])
+
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    setTheme(next)
+    document.documentElement.dataset.theme = next
+    try {
+      localStorage.setItem('__cn_theme__', next)
+    } catch {}
+  }
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault()
@@ -27,8 +41,7 @@ export default function AdminLogin() {
       if (!res.ok) {
         setError(data.error || 'Invalid password')
       } else {
-        // Token stored as httpOnly cookie by the API route
-        router.push('/admin/dashboard')
+        void router.push('/admin/overview')
       }
     } catch {
       setError('Network error. Please try again.')
@@ -39,45 +52,76 @@ export default function AdminLogin() {
 
   return (
     <>
-      <Head><title>{'Administrator sign in · ' + brand.name}</title></Head>
-      <Navbar />
-      <div className="login-page">
-        <div className="login-card">
-          <div className="login-logo">
-            <BrandMark />
-          </div>
-          <h1 className="admin-login-title">Administrator sign in</h1>
-          <p style={{ fontSize: '.85rem', color: 'var(--text2)', textAlign: 'center', marginBottom: '1.25rem' }}>
-            {brand.tagline}
-          </p>
+      <Head>
+        <title>{`Administrator Sign In · ${brand.name}`}</title>
+      </Head>
 
-          {error && (
-            <div className="alert alert-error">
-              <span>⚠️</span> {error}
-            </div>
-          )}
-
-          <form onSubmit={handleLogin}>
-            <div className="form-group" style={{ marginBottom: '1.2rem' }}>
-              <label htmlFor="password">Admin Password</label>
-              <input
-                id="password"
-                type="password"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                placeholder="Enter admin password"
-                required
-                autoFocus
+      <div className="admin-login-shell">
+        <header className="admin-login-topbar">
+          <Link href="/" className="admin-top-btn">
+            ← Student Portal
+          </Link>
+          <button
+            type="button"
+            className="admin-icon-btn"
+            onClick={toggleTheme}
+            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <path
+                d={
+                  theme === 'dark'
+                    ? 'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5'
+                    : 'M20 15.6A8.7 8.7 0 0 1 8.4 4a8.8 8.8 0 1 0 11.6 11.6Z'
+                }
               />
+            </svg>
+          </button>
+        </header>
+
+        <main className="login-page">
+          <div className="login-card">
+            <div className="login-logo">
+              <BrandMark />
             </div>
-            <button className="btn-submit" type="submit" disabled={loading} style={{ width: '100%' }}>
-              {loading ? 'Signing in…' : 'Sign in'}
-            </button>
-          </form>
-          <p style={{ fontSize: '.78rem', color: 'var(--text3)', textAlign: 'center', marginTop: '1.25rem' }}>
-            {brand.attribution}
-          </p>
-        </div>
+            <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
+              <span className="admin-role-pill" style={{ marginBottom: '.5rem' }}>
+                Administration
+              </span>
+              <h1 className="admin-login-title">Sign in to Console</h1>
+              <p className="admin-login-sub">
+                Manage academic materials, schedules, push notifications, and campus moderation.
+              </p>
+            </div>
+
+            {error && (
+              <div className="alert alert-error" role="alert">
+                <span>⚠️</span>
+                <span>{error}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleLogin} style={{ display: 'grid', gap: '1rem' }}>
+              <label className="campus-field" htmlFor="password">
+                <span>Administrator Password</span>
+                <input
+                  id="password"
+                  type="password"
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  placeholder="Enter administrator password"
+                  required
+                  autoFocus
+                />
+              </label>
+              <button className="onboarding-btn-primary" type="submit" disabled={loading} style={{ width: '100%' }}>
+                {loading ? 'Signing in…' : 'Sign In'}
+              </button>
+            </form>
+
+            <p className="admin-login-footer">{brand.attribution}</p>
+          </div>
+        </main>
       </div>
     </>
   )

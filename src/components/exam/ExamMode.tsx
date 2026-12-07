@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { Question } from '../../lib/questionBank'
+import type { ExamHistoryEntry } from './ExamHome'
 import QuestionCard from './QuestionCard'
 import QuestionPalette from './QuestionPalette'
 import ExamTimer from './ExamTimer'
@@ -10,6 +11,7 @@ const EXAM_Q_COUNT = 100
 
 interface ExamModeProps {
   questions: Question[]
+  onComplete?: (entry: ExamHistoryEntry) => void
   onExit: () => void
 }
 
@@ -22,7 +24,7 @@ function shuffleAndPick<T>(arr: T[], count: number): T[] {
   return copy.slice(0, count)
 }
 
-export default function ExamMode({ questions, onExit }: ExamModeProps) {
+export default function ExamMode({ questions, onComplete, onExit }: ExamModeProps) {
   const examQuestions = useRef<Question[]>(shuffleAndPick(questions, Math.min(EXAM_Q_COUNT, questions.length)))
 
   const [current, setCurrent] = useState(0)
@@ -38,6 +40,35 @@ export default function ExamMode({ questions, onExit }: ExamModeProps) {
   const answered = new Set(answers.map((a, i) => a !== null ? i : -1).filter(i => i >= 0))
   const total = examQuestions.current.length
 
+  const onCompleteRef = useRef(onComplete)
+  onCompleteRef.current = onComplete
+  const answersRef = useRef(answers)
+  answersRef.current = answers
+  const secondsLeftRef = useRef(secondsLeft)
+  secondsLeftRef.current = secondsLeft
+
+  const handleSubmit = useCallback(() => {
+    setSubmitted(prev => {
+      if (prev) return prev
+      const used = EXAM_DURATION - secondsLeftRef.current
+      setTimeUsed(used)
+      setShowConfirm(false)
+      const qs = examQuestions.current
+      const ans = answersRef.current
+      const correct = qs.reduce((acc, q, idx) => acc + (ans[idx] === q.ans ? 1 : 0), 0)
+      const pct = qs.length > 0 ? Math.round((correct / qs.length) * 100) : 0
+      onCompleteRef.current?.({
+        date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+        score: correct,
+        correct,
+        total: qs.length,
+        pct,
+        timeUsed: used,
+      })
+      return true
+    })
+  }, [])
+
   // Countdown timer
   useEffect(() => {
     if (submitted) return
@@ -45,14 +76,14 @@ export default function ExamMode({ questions, onExit }: ExamModeProps) {
       setSecondsLeft(prev => {
         if (prev <= 1) {
           clearInterval(id)
-          handleSubmit(true)
+          handleSubmit()
           return 0
         }
         return prev - 1
       })
     }, 1000)
     return () => clearInterval(id)
-  }, [submitted])
+  }, [submitted, handleSubmit])
 
   function handleSelect(optIdx: number) {
     if (submitted) return
@@ -73,13 +104,6 @@ export default function ExamMode({ questions, onExit }: ExamModeProps) {
 
   function nav(dir: number) {
     setCurrent(prev => Math.max(0, Math.min(total - 1, prev + dir)))
-  }
-
-  function handleSubmit(auto = false) {
-    if (submitted) return
-    setTimeUsed(EXAM_DURATION - secondsLeft)
-    setSubmitted(true)
-    setShowConfirm(false)
   }
 
   function handleTakeAnother() {

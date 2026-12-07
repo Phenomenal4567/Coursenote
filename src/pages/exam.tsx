@@ -8,7 +8,6 @@ import ExamHome, { ExamHistoryEntry } from '../components/exam/ExamHome'
 import StudyMode from '../components/exam/StudyMode'
 import ExamMode from '../components/exam/ExamMode'
 import { QUESTION_BANKS, QuestionBank } from '../lib/questionBank'
-import ResultsScreen from '../components/exam/ResultsScreen'
 
 type Screen = 'home' | 'study' | 'exam'
 
@@ -70,6 +69,7 @@ export default function ExamPage() {
           {screen === 'exam' && (
             <ExamMode
               questions={bank.questions}
+              onComplete={saveResult}
               onExit={() => setScreen('home')}
             />
           )}

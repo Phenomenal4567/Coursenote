@@ -1,5 +1,7 @@
 import { ChangeEvent, FormEvent, useMemo, useState } from 'react'
-import CampusLayout from '../../components/CampusLayout'
+import AdminShell from '../../components/AdminShell'
+import AdminSkeleton from '../../components/AdminSkeleton'
+import { useConfirm } from '../../components/ConfirmDialog'
 import AudienceGroups from '../../components/AudienceGroups'
 import AdGateModal from '../../components/AdGateModal'
 import { adminPage, type Audience } from '../../lib/campus-api'
@@ -99,8 +101,10 @@ export default function AdminAdsPage() {
   // Live Preview State
   const [previewCampaign, setPreviewCampaign] = useState<UnifiedAccessState | null>(null)
 
+  const { confirm, confirmDialog } = useConfirm()
+
   const settings = data?.settings
-  const campaigns = data?.campaigns || []
+  const campaigns = useMemo(() => data?.campaigns || [], [data?.campaigns])
   const analytics = data?.analytics
 
   const filteredCampaigns = useMemo(() => {
@@ -234,25 +238,15 @@ export default function AdminAdsPage() {
     setUploadingFlyer(true)
     setStatusMsg(null)
     try {
-      const reader = new FileReader()
-      const base64: string = await new Promise((resolve, reject) => {
-        reader.onload = () => {
-          const result = typeof reader.result === 'string' ? reader.result : ''
-          const comma = result.indexOf(',')
-          resolve(comma >= 0 ? result.slice(comma + 1) : result)
-        }
-        reader.onerror = () => reject(new Error('Could not read file'))
-        reader.readAsDataURL(file)
-      })
-
-      const res = await campusFetch<{ path: string }>('/api/campus/campaign-image', {
+      const uploadRes = await fetch(`/api/campus/campaign-image?name=${encodeURIComponent(file.name)}`, {
         method: 'POST',
-        body: JSON.stringify({
-          base64,
-          contentType: file.type,
-          filename: file.name,
-        }),
+        credentials: 'include',
+        body: file,
       })
+      const res = await uploadRes.json().catch(() => ({}))
+      if (!uploadRes.ok) {
+        throw new Error(res.error || 'Flyer upload failed')
+      }
       setImagePath(res.path)
       notify('Promotional flyer uploaded.')
     } catch (err) {
@@ -347,7 +341,13 @@ export default function AdminAdsPage() {
   }
 
   async function deleteCampaign(c: CampaignRecord) {
-    if (!confirm(`Permanently delete "${c.title}" and its analytics records?`)) return
+    const ok = await confirm({
+      title: 'Delete Advertisement Campaign',
+      message: `Permanently delete "${c.title}" and its analytics records? This action cannot be undone.`,
+      confirmLabel: 'Delete Campaign',
+      danger: true,
+    })
+    if (!ok) return
     setBusy(true)
     setStatusMsg(null)
     try {
@@ -367,35 +367,38 @@ export default function AdminAdsPage() {
       : 0
 
   return (
-    <CampusLayout title="Advertisement Management" admin>
+    <AdminShell
+      title="Advertisement Management"
+      subtitle="Configure task-based promotional campaigns, custom unlock durations, academic targeting, and conversion analytics."
+      actions={
+        section !== 'editor' ? (
+          <button type="button" className="onboarding-btn-primary" onClick={startCreate}>
+            + Create Campaign
+          </button>
+        ) : undefined
+      }
+    >
+      {confirmDialog}
+
       {error && (
-        <div className="dash-empty-box" role="alert" style={{ marginBottom: '1rem' }}>
-          <p>{error}</p>
+        <div className="admin-banner error" role="alert">
+          {error}
         </div>
       )}
 
       {data?.migrationRequired && (
-        <div className="dash-empty-box" role="status" style={{ marginBottom: '1rem', textAlign: 'left' }}>
-          <strong>Database migration pending:</strong> Apply <code>prisma/campus-platform.sql</code> in Supabase SQL Editor to enable live multi-campaign storage, settings persistence, and analytics. Existing downloads remain protected by the pre-migration fallback until applied.
+        <div className="admin-banner warn" role="status">
+          <strong>Database migration pending:</strong> Apply <code>prisma/campus-platform.sql</code> in Supabase SQL Editor to enable live multi-campaign storage, settings persistence, and analytics.
         </div>
       )}
 
       {statusMsg && (
-        <div
-          role="status"
-          style={{
-            padding: '.75rem 1rem',
-            borderRadius: '10px',
-            marginBottom: '1rem',
-            background: statusMsg.kind === 'err' ? 'rgba(220,38,38,.12)' : 'rgba(124,58,237,.12)',
-            border: `1px solid ${statusMsg.kind === 'err' ? 'rgba(220,38,38,.35)' : 'rgba(124,58,237,.35)'}`,
-            color: 'var(--text)',
-            fontSize: '.88rem',
-          }}
-        >
+        <div className={`admin-banner ${statusMsg.kind === 'err' ? 'error' : 'success'}`} role="status">
           {statusMsg.text}
         </div>
       )}
+
+      {!data && !error && <AdminSkeleton cards={3} rows={3} />}
 
       {/* Global Controls */}
       {settings && (
@@ -413,7 +416,7 @@ export default function AdminAdsPage() {
           <div className="campus-actions">
             <button
               type="button"
-              className="onboarding-btn-primary"
+              className={settings.ads ? 'onboarding-btn-secondary' : 'onboarding-btn-primary'}
               disabled={busy}
               onClick={() => void updateSettings({ ads: !settings.ads })}
             >
@@ -430,12 +433,16 @@ export default function AdminAdsPage() {
             </button>
             <button
               type="button"
-              className="onboarding-btn-secondary"
+              className="btn-danger"
               disabled={busy}
-              onClick={() => {
-                if (confirm('Reset all currently active student download grants? Students will need to complete an active campaign again.')) {
-                  void updateSettings({ resetExistingGrants: true })
-                }
+              onClick={async () => {
+                const ok = await confirm({
+                  title: 'Reset Active Student Grants',
+                  message: 'Reset all currently active student download grants? Students will need to complete an active campaign again before their next protected download.',
+                  confirmLabel: 'Reset All Grants',
+                  danger: true,
+                })
+                if (ok) void updateSettings({ resetExistingGrants: true })
               }}
             >
               Reset Active Grants
@@ -445,7 +452,7 @@ export default function AdminAdsPage() {
       )}
 
       {/* Section Tabs */}
-      <div className="materials-tabs" role="tablist" aria-label="Advertisement sections">
+      <div className="materials-tabs" role="tablist" aria-label="Advertisement sections" style={{ marginBottom: '1rem' }}>
         <button
           type="button"
           role="tab"
@@ -462,7 +469,7 @@ export default function AdminAdsPage() {
           className={`dash-scope-chip${section === 'editor' ? ' active' : ''}`}
           onClick={() => (section === 'editor' ? null : startCreate())}
         >
-          {editId ? 'Edit Campaign' : '+ New Campaign'}
+          {editId ? 'Edit Campaign' : 'Campaign Builder'}
         </button>
         <button
           type="button"
@@ -478,29 +485,24 @@ export default function AdminAdsPage() {
       {/* SECTION 1: CAMPAIGNS LIST */}
       {section === 'campaigns' && (
         <section>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '.75rem', marginBottom: '1rem' }}>
-            <div className="campus-actions">
-              {(['active', 'all', 'archived'] as const).map(f => (
-                <button
-                  key={f}
-                  type="button"
-                  className={`ads-preset-btn${listFilter === f ? ' active' : ''}`}
-                  onClick={() => setListFilter(f)}
-                >
-                  {f === 'active' ? 'Active & Drafts' : f === 'all' ? 'All Campaigns' : 'Archived'}
-                </button>
-              ))}
-            </div>
-            <button type="button" className="onboarding-btn-primary" onClick={startCreate}>
-              + Create Campaign
-            </button>
+          <div className="campus-actions" style={{ marginBottom: '1rem' }}>
+            {(['active', 'all', 'archived'] as const).map(f => (
+              <button
+                key={f}
+                type="button"
+                className={`ads-preset-btn${listFilter === f ? ' active' : ''}`}
+                onClick={() => setListFilter(f)}
+              >
+                {f === 'active' ? 'Active & Drafts' : f === 'all' ? 'All Campaigns' : 'Archived'}
+              </button>
+            ))}
           </div>
 
           {filteredCampaigns.length === 0 ? (
             <div className="dash-empty-box">
-              <p>No campaigns in this view yet.</p>
-              <button type="button" className="onboarding-btn-primary" style={{ marginTop: '.75rem' }} onClick={startCreate}>
-                Create your first campaign
+              <p style={{ margin: '0 0 .75rem' }}>No advertisement campaigns in this view yet.</p>
+              <button type="button" className="onboarding-btn-primary" onClick={startCreate}>
+                + Create First Campaign
               </button>
             </div>
           ) : (
@@ -562,7 +564,7 @@ export default function AdminAdsPage() {
                         </button>
                         <button
                           type="button"
-                          className="onboarding-btn-secondary"
+                          className="btn-danger"
                           disabled={busy}
                           onClick={() => void deleteCampaign(c)}
                         >
@@ -616,11 +618,12 @@ export default function AdminAdsPage() {
           </div>
 
           <label className="campus-field">
-            <span>Campaign Title *</span>
+            <span>Campaign Title * (2–140 characters)</span>
             <input
               type="text"
               required
-              maxLength={160}
+              minLength={2}
+              maxLength={140}
               placeholder="e.g. Support our campus partner to unlock 24h ad-free downloads"
               value={title}
               onChange={e => setTitle(e.target.value)}
@@ -1019,6 +1022,6 @@ export default function AdminAdsPage() {
           onClaim={() => setPreviewCampaign(null)}
         />
       )}
-    </CampusLayout>
+    </AdminShell>
   )
 }

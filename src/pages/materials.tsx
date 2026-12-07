@@ -635,9 +635,13 @@ export const getServerSideProps: GetServerSideProps = async ({ req, res }) => {
     ])
     const { profile } = await loadStudentProfile(req, res, catalogue)
 
+    const visibleCourses = (courses || []).filter(
+      (c: Course & { archived?: boolean; visible?: boolean }) => c.archived !== true && c.visible !== false
+    )
+
     return {
       props: {
-        initialCourses: courses || [],
+        initialCourses: visibleCourses,
         catalogue,
         initialProfile: profile,
       },

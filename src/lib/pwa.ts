@@ -112,6 +112,9 @@ export function initPwa(): void {
     campusWorker()
       .then(reg => {
         void import('./push-client').then(m => m.reconcilePush()).catch(() => {})
+        window.addEventListener('campus:profile-updated', () => {
+          void import('./push-client').then(m => m.reconcilePush(true)).catch(() => {})
+        })
         if (reg.waiting && navigator.serviceWorker.controller) {
           waitingWorker = reg.waiting
           updateState({ updateAvailable: true })

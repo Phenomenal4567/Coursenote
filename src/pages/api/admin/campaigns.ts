@@ -4,10 +4,14 @@ import { campusRoute } from '../../../lib/campus-api'
 import {
   normalizeCampaignTasks,
   type AdSettings,
+  type CampaignMetricRow,
   type CampaignRecord,
+  type GroupMetricRow,
 } from '../../../lib/campaigns'
 import { loadAdSettings } from '../../../lib/campaigns-server'
 import { normalizeAudienceGroups } from '../../../lib/targeting'
+import { invalidatePlatformConfigCache, loadPlatformConfig } from '../../../lib/platform-settings'
+import { logAdminAudit } from '../../../lib/push-notifications'
 
 function fail(res: NextApiResponse, status: number, error: string) {
   return res.status(status).json({ error })
@@ -19,7 +23,11 @@ function isMissingSchemaError(err: { code?: string; message?: string } | null | 
   if (!err) return false
   if (err.code && MISSING_TABLE_CODES.has(err.code)) return true
   const msg = (err.message || '').toLowerCase()
-  return msg.includes('could not find the table') || msg.includes('does not exist') || msg.includes('could not find the function')
+  return (
+    msg.includes('could not find the table') ||
+    msg.includes('does not exist') ||
+    msg.includes('could not find the function')
+  )
 }
 
 function validateOptionalUrl(raw: unknown): string | null {
@@ -84,8 +92,58 @@ export default campusRoute(
         } as CampaignRecord
       })
 
+      const nowMs = Date.now()
+      const activeCampaignsCount = campaigns.filter(
+        c =>
+          c.enabled &&
+          !c.paused &&
+          !c.archived &&
+          (!c.starts_at || Date.parse(c.starts_at) <= nowMs) &&
+          (!c.ends_at || Date.parse(c.ends_at) > nowMs)
+      ).length
+
       const { data: summaryData, error: summaryErr } = await sb.rpc('campus_ad_summary')
-      const analytics = !summaryErr && summaryData ? summaryData : null
+      let analytics = null
+      if (!summaryErr && summaryData && typeof summaryData === 'object') {
+        const rawSummary = summaryData as {
+          campaigns?: CampaignMetricRow[]
+          groups?: GroupMetricRow[]
+          by_group?: GroupMetricRow[]
+        }
+        const campaignMetrics = Array.isArray(rawSummary.campaigns) ? rawSummary.campaigns : []
+        const groupMetrics = Array.isArray(rawSummary.groups)
+          ? rawSummary.groups
+          : Array.isArray(rawSummary.by_group)
+          ? rawSummary.by_group
+          : []
+
+        const totals = campaignMetrics.reduce(
+          (acc, row) => {
+            acc.impressions += Number(row.impressions || 0)
+            acc.clicks += Number(row.clicks || 0)
+            acc.task_completions += Number(row.task_completions || 0)
+            acc.grants_issued += Number(row.grants_issued || 0)
+            acc.active_grants += Number(row.active_grants || 0)
+            acc.expired_grants += Number(row.expired_grants || 0)
+            return acc
+          },
+          {
+            impressions: 0,
+            clicks: 0,
+            task_completions: 0,
+            grants_issued: 0,
+            active_grants: 0,
+            expired_grants: 0,
+          }
+        )
+
+        analytics = {
+          active_campaigns: activeCampaignsCount,
+          ...totals,
+          campaigns: campaignMetrics,
+          by_group: groupMetrics,
+        }
+      }
 
       return res.status(200).json({
         settings,
@@ -101,7 +159,10 @@ export default campusRoute(
       const action = typeof body.action === 'string' ? body.action : ''
 
       if (action === 'settings') {
-        const { settings: current } = await loadAdSettings()
+        const [{ settings: current }, platformCfg] = await Promise.all([
+          loadAdSettings(),
+          loadPlatformConfig(true),
+        ])
         const nextAds = typeof body.ads === 'boolean' ? body.ads : current.ads
         const nextLegacy = typeof body.legacy_ad === 'boolean' ? body.legacy_ad : current.legacy_ad
         const nextRetain = typeof body.retain_grants === 'boolean' ? body.retain_grants : current.retain_grants
@@ -114,9 +175,18 @@ export default campusRoute(
           grant_cutoff: resetExistingGrants ? new Date().toISOString() : current.grant_cutoff,
         }
 
+        const nextFeatureFlags = { ...platformCfg.features, ads: nextAds }
+
         const { error } = await sb
           .from('campus_settings')
-          .upsert({ key: 'features', value: nextValue }, { onConflict: 'key' })
+          .update({
+            ads: nextValue.ads,
+            legacy_ad: nextValue.legacy_ad,
+            retain_grants: nextValue.retain_grants,
+            grant_cutoff: nextValue.grant_cutoff,
+            feature_flags: nextFeatureFlags,
+          })
+          .eq('id', 1)
 
         if (error) {
           if (isMissingSchemaError(error)) {
@@ -128,6 +198,13 @@ export default campusRoute(
           }
           return fail(res, 500, 'Could not save advertisement settings')
         }
+
+        invalidatePlatformConfigCache()
+        void logAdminAudit('campus_campaigns.settings', '1', {
+          ads: nextValue.ads,
+          legacy_ad: nextValue.legacy_ad,
+          resetExistingGrants,
+        })
 
         return res.status(200).json({ ok: true, settings: nextValue })
       }
@@ -164,6 +241,7 @@ export default campusRoute(
           }
           return fail(res, 404, 'Campaign not found')
         }
+        void logAdminAudit(`campus_campaigns.${action}`, id)
         return res.status(200).json({ ok: true, campaign: data })
       }
 
@@ -175,8 +253,8 @@ export default campusRoute(
         const imagePathRaw = typeof body.image_path === 'string' ? body.image_path.trim() : ''
         const imagePath = imagePathRaw ? imagePathRaw : null
 
-        if (!title || title.length > 160) {
-          return fail(res, 400, 'Campaign title is required (max 160 characters)')
+        if (title.length < 2 || title.length > 140) {
+          return fail(res, 400, 'Campaign title must be between 2 and 140 characters')
         }
         if (imagePath && (!imagePath.startsWith('campaigns/') || imagePath.includes('..'))) {
           return fail(res, 400, 'Invalid flyer image path')
@@ -188,8 +266,8 @@ export default campusRoute(
         }
 
         const tasks = normalizeCampaignTasks(body.tasks)
-        if (tasks.length === 0) {
-          return fail(res, 400, 'Add at least one campaign task')
+        if (tasks.length === 0 || tasks.length > 20) {
+          return fail(res, 400, 'Add between 1 and 20 campaign tasks')
         }
         for (const task of tasks) {
           if (task.url) {
@@ -272,6 +350,7 @@ export default campusRoute(
             return fail(res, 500, 'Could not update campaign')
           }
 
+          void logAdminAudit('campus_campaigns.update', id, { title, durationMinutes })
           return res.status(200).json({ ok: true, campaign: data })
         }
 
@@ -288,6 +367,7 @@ export default campusRoute(
           return fail(res, 500, 'Could not create campaign')
         }
 
+        void logAdminAudit('campus_campaigns.create', String(data.id), { title, durationMinutes })
         return res.status(201).json({ ok: true, campaign: data })
       }
 
@@ -319,6 +399,7 @@ export default campusRoute(
         await sb.storage.from('course-pdfs').remove([existing.image_path]).catch(() => {})
       }
 
+      void logAdminAudit('campus_campaigns.delete', id)
       return res.status(200).json({ ok: true })
     }
   },

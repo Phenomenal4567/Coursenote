@@ -4,6 +4,7 @@ import { database, expectValue, field, RequestError } from '../../../lib/campus-
 import { agendaAttachments, agendaCategory, dateValue, groups } from '../../../lib/agenda-publication'
 import { supabaseAdmin } from '../../../lib/supabase'
 import { dispatchAfterSave, logAdminAudit, pushChannel } from '../../../lib/push-notifications'
+import { loadPlatformConfig } from '../../../lib/platform-settings'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader('Cache-Control', 'no-store')
@@ -78,7 +79,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       expectValue(['normal', 'important', 'urgent'].includes(b.priority), 'Choose a priority.')
       row.priority = b.priority
     }
-    if (b.publish_at !== undefined) {
+    if (b.publish_at !== undefined && b.publish_at !== null && b.publish_at !== '') {
       row.publish_at = dateValue(b.publish_at) || new Date().toISOString()
     }
     if (b.expires_at !== undefined) {
@@ -112,15 +113,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const saved = database(await saveQuery.select().maybeSingle())
     const item = saved || (!id && row.id ? database(await table.select().eq('id', row.id).single()) : null)
     expectValue(item, 'The agenda entry changed. Refresh before trying again.', 409)
+    // Respect platform agendaAutoNotify setting (or explicit notify=false) on newly published items
+    const config = await loadPlatformConfig()
+    const shouldNotify = id
+      ? b.notify === true
+      : b.notify !== undefined
+      ? b.notify === true
+      : config.agendaAutoNotify
+
+    if (!id && !shouldNotify && item?.id) {
+      await sb.from('campus_notices').delete().eq('agenda_id', item.id)
+    }
+
     void logAdminAudit(id ? 'agenda.update' : 'agenda.create', item?.id || null, {
       category: row.category || 'General information',
       publication_state: row.publication_state || 'published',
       priority: row.priority || 'normal',
-      notify: b.notify === true,
+      notify: shouldNotify,
     })
 
-    // Only dispatch when published (drafts/archived never trigger notifications)
-    if (row.publication_state !== 'draft' && row.publication_state !== 'archived') {
+    // Only dispatch when published and notifications are desired (drafts/archived never trigger notifications)
+    if (shouldNotify && row.publication_state !== 'draft' && row.publication_state !== 'archived') {
       await dispatchAfterSave()
     }
 

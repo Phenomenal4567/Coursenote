@@ -1,10 +1,9 @@
 import { useState, useRef, useEffect } from 'react'
-import Head from 'next/head'
-import { brand } from '../../lib/brand'
 import Link from 'next/link'
 import { GetServerSideProps } from 'next'
 import { useRouter } from 'next/router'
-import Navbar from '../../components/Navbar'
+import AdminShell from '../../components/AdminShell'
+import { useConfirm } from '../../components/ConfirmDialog'
 import AudienceGroups from '../../components/AudienceGroups'
 import { supabaseAdmin, Course, AgendaItem } from '../../lib/supabase'
 import type { Audience } from '../../lib/campus-api'
@@ -32,19 +31,10 @@ export default function AdminDashboard({
   agendaItems: initialAgendaItems,
 }: Props) {
   const router = useRouter()
+  const { confirm, confirmDialog } = useConfirm()
   const [activeTab, setActiveTab] = useState<'courses' | 'agenda' | 'alert'>('courses')
   const [alertDraft, setAlertDraft] = useState(homepageAlert)
   const [savingAlert, setSavingAlert] = useState(false)
-  const [unreadRequests, setUnreadRequests] = useState(0)
-
-  useEffect(() => {
-    fetch('/api/campus/help?admin=1&summary=1', { credentials: 'include' })
-      .then(r => (r.ok ? r.json() : null))
-      .then(d => {
-        if (d?.unreadCount) setUnreadRequests(Number(d.unreadCount))
-      })
-      .catch(() => {})
-  }, [])
 
   // Listen to url query or hash to switch tabs
   useEffect(() => {
@@ -95,7 +85,7 @@ export default function AdminDashboard({
     publish_at: '',
     expires_at: '',
     pinned: false,
-    notify: false,
+    notify: true,
   })
   const [agendaAudiences, setAgendaAudiences] = useState<Audience[]>([])
   const [agendaAttachments, setAgendaAttachments] = useState<{ name: string; path?: string; url?: string }[]>([])
@@ -207,7 +197,13 @@ export default function AdminDashboard({
   }
 
   async function handleDelete(id: string, title: string) {
-    if (!confirm(`Delete "${title}"? This cannot be undone.`)) return
+    const ok = await confirm({
+      title: 'Delete Course Material',
+      message: `Permanently delete "${title}" and its PDF file? This action cannot be undone.`,
+      confirmLabel: 'Delete Material',
+      danger: true,
+    })
+    if (!ok) return
 
     try {
       const res = await fetch(`/api/admin/delete?id=${id}`, {
@@ -226,13 +222,23 @@ export default function AdminDashboard({
 
   async function runBulkCourses(action: 'protect' | 'exempt' | 'archive' | 'publish' | 'delete') {
     if (!selectedCourseIds.length) return
-    if (
-      action === 'delete' &&
-      !confirm(`Permanently delete ${selectedCourseIds.length} selected course material(s) and their PDF files?`)
-    ) {
-      return
+    if (action === 'delete') {
+      const ok = await confirm({
+        title: 'Delete Selected Materials',
+        message: `Permanently delete ${selectedCourseIds.length} selected course material(s) and their PDF files?`,
+        confirmLabel: 'Delete Selected',
+        danger: true,
+      })
+      if (!ok) return
     }
-    if (action === 'archive' && !confirm(`Archive ${selectedCourseIds.length} selected material(s)?`)) return
+    if (action === 'archive') {
+      const ok = await confirm({
+        title: 'Archive Selected Materials',
+        message: `Archive ${selectedCourseIds.length} selected material(s) so they are hidden from the student library?`,
+        confirmLabel: 'Archive Selected',
+      })
+      if (!ok) return
+    }
     setBulkBusy(true)
     try {
       const res = await fetch('/api/admin/bulk-courses', {
@@ -379,7 +385,7 @@ export default function AdminDashboard({
           pinned: agendaForm.pinned,
           audiences: agendaAudiences,
           attachments: agendaAttachments,
-          notify: editingAgendaId ? agendaForm.notify : false,
+          notify: agendaForm.notify,
         }),
       })
 
@@ -452,7 +458,7 @@ export default function AdminDashboard({
       publish_at: '',
       expires_at: '',
       pinned: false,
-      notify: false,
+      notify: true,
     })
     setAgendaAudiences([])
     setAgendaAttachments([])
@@ -460,9 +466,13 @@ export default function AdminDashboard({
   }
 
   async function handleAgendaDelete(id: string, title: string) {
-    if (!confirm(`Delete update "${title}"?\n\nThis cannot be undone and will immediately remove it from the public School Agenda.`)) {
-      return
-    }
+    const ok = await confirm({
+      title: 'Delete School Update',
+      message: `Delete "${title}"? This cannot be undone and will immediately remove it from the public School Agenda.`,
+      confirmLabel: 'Delete Update',
+      danger: true,
+    })
+    if (!ok) return
 
     try {
       const res = await fetch(`/api/admin/agenda?id=${id}`, {
@@ -499,178 +509,96 @@ export default function AdminDashboard({
     }
   }
 
-  async function handleLogout() {
-    await fetch('/api/admin/logout', { method: 'POST', credentials: 'include' })
-    router.push('/admin')
-  }
-
   const totalPDFs = courses.length
   const upcomingDeadlinesCount = agendaItems.filter(
     item => getEventStatus(item.event_date) === 'upcoming'
   ).length
 
+  const shellTitle =
+    activeTab === 'agenda'
+      ? 'School Agenda & Notices'
+      : activeTab === 'alert'
+      ? 'Homepage Alert Banner'
+      : 'Course Materials Library'
+
+  const shellSubtitle =
+    activeTab === 'agenda'
+      ? 'Publish campus updates, deadlines, attachments, and targeted push notifications.'
+      : activeTab === 'alert'
+      ? 'Display an urgent modal or banner announcement across the student homepage.'
+      : 'Upload course PDFs, manage academic targeting, and configure advertisement protection.'
+
   return (
-    <>
-      <Head>
-        <title>{'Admin dashboard · ' + brand.name}</title>
-      </Head>
-      <Navbar />
+    <AdminShell
+      title={shellTitle}
+      subtitle={shellSubtitle}
+      actions={
+        <Link href="/agenda" target="_blank" className="onboarding-btn-secondary">
+          Public Agenda ↗
+        </Link>
+      }
+    >
+      {confirmDialog}
 
-      <div className="admin-layout">
-        {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
-          <div>
-            <h1 style={{ fontFamily: 'Clash Display, sans-serif', fontSize: '1.6rem', fontWeight: 700 }}>
-              {brand.name} — Admin Dashboard
-            </h1>
-            <p style={{ fontSize: '.85rem', color: 'var(--text2)', marginTop: '.2rem' }}>
-              Manage course materials, campus agenda updates, and homepage alerts · {brand.attribution}
-            </p>
-          </div>
-          <div style={{ display: 'flex', gap: '.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
-            <Link
-              href="/admin/overview"
-              className="btn-secondary"
-              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
-            >
-              <span>📊</span> Overview
-            </Link>
-            <Link
-              href="/admin/help"
-              className="btn-secondary"
-              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
-            >
-              <span>🆘</span> Help &amp; Requests{unreadRequests > 0 ? ` (${unreadRequests})` : ''}
-            </Link>
-            <Link
-              href="/admin/voice"
-              className="btn-secondary"
-              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
-            >
-              <span>💬</span> Student Voice
-            </Link>
-            <Link
-              href="/admin/notifications"
-              className="btn-secondary"
-              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
-            >
-              <span>🔔</span> Notifications
-            </Link>
-            <Link
-              href="/admin/ads"
-              className="btn-secondary"
-              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
-            >
-              <span>📢</span> Advertisements
-            </Link>
-            <Link
-              href="/admin/academics"
-              className="btn-secondary"
-              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
-            >
-              <span>🎓</span> Academics
-            </Link>
-            <Link
-              href="/admin/devices"
-              className="btn-secondary"
-              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
-            >
-              <span>📱</span> Devices
-            </Link>
-            <Link
-              href="/admin/storage"
-              className="btn-secondary"
-              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
-            >
-              <span>💾</span> Storage
-            </Link>
-            <Link
-              href="/admin/audit"
-              className="btn-secondary"
-              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
-            >
-              <span>🧾</span> Audit
-            </Link>
-            <Link
-              href="/admin/settings"
-              className="btn-secondary"
-              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
-            >
-              <span>⚙️</span> Settings
-            </Link>
-            <Link
-              href="/agenda"
-              target="_blank"
-              className="btn-secondary"
-              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '.3rem' }}
-            >
-              <span>📅</span> Public Agenda ↗
-            </Link>
-            <button
-              className="btn-secondary"
-              style={{ width: 'auto', padding: '.45rem .85rem', fontSize: '.8rem' }}
-              onClick={handleLogout}
-            >
-              Logout
-            </button>
-          </div>
-        </div>
-
+      <div>
         {/* Alerts */}
         {msg && (
-          <div className={`alert alert-${msg.type}`} style={{ marginBottom: '1.25rem' }}>
-            {msg.type === 'success' ? '✅' : '⚠️'} {msg.text}
+          <div className={`admin-banner ${msg.type === 'success' ? 'success' : 'error'}`} role="status">
+            {msg.text}
           </div>
         )}
 
         {/* Tab Navigation */}
-        <nav className="admin-tab-nav" aria-label="Admin sections">
+        <nav className="admin-tab-nav" aria-label="Content management tabs">
           <button
             type="button"
             className={`admin-tab-btn ${activeTab === 'courses' ? 'active' : ''}`}
             onClick={() => {
               setActiveTab('courses')
-              router.replace('/admin/dashboard#courses', undefined, { shallow: true })
+              void router.replace('/admin/dashboard', undefined, { shallow: true })
             }}
           >
-            📚 Course PDFs ({courses.length})
+            Course PDFs ({courses.length})
           </button>
           <button
             type="button"
             className={`admin-tab-btn ${activeTab === 'agenda' ? 'active' : ''}`}
             onClick={() => {
               setActiveTab('agenda')
-              router.replace('/admin/dashboard#agenda', undefined, { shallow: true })
+              void router.replace('/admin/dashboard?tab=agenda', undefined, { shallow: true })
             }}
           >
-            📅 School Agenda ({agendaItems.length})
+            School Agenda ({agendaItems.length})
           </button>
-          <button type="button" className={`admin-tab-btn ${activeTab === 'alert' ? 'active' : ''}`}
+          <button
+            type="button"
+            className={`admin-tab-btn ${activeTab === 'alert' ? 'active' : ''}`}
             onClick={() => {
               setActiveTab('alert')
-              router.replace('/admin/dashboard#alert', undefined, { shallow: true })
-            }}>
-            Homepage alert
+              void router.replace('/admin/dashboard?tab=alert', undefined, { shallow: true })
+            }}
+          >
+            Homepage Alert
           </button>
         </nav>
 
         {/* Global Overview Stats */}
-        <div className="stat-cards">
-          <div className="stat-card">
-            <div className="stat-num">{totalPDFs}</div>
-            <div className="stat-label">Total PDFs</div>
+        <div className="ads-admin-grid">
+          <div className="ads-stat-card">
+            <div className="ads-stat-label">Total PDFs</div>
+            <div className="ads-stat-value">{totalPDFs}</div>
           </div>
-          <div className="stat-card">
-            <div className="stat-num">{totalDownloads.toLocaleString()}</div>
-            <div className="stat-label">Total Downloads</div>
+          <div className="ads-stat-card">
+            <div className="ads-stat-label">Total Downloads</div>
+            <div className="ads-stat-value">{totalDownloads.toLocaleString()}</div>
           </div>
-          <div className="stat-card">
-            <div className="stat-num">{agendaItems.length}</div>
-            <div className="stat-label">Agenda Updates</div>
+          <div className="ads-stat-card">
+            <div className="ads-stat-label">Agenda Updates</div>
+            <div className="ads-stat-value">{agendaItems.length}</div>
           </div>
-          <div className="stat-card">
-            <div className="stat-num">{upcomingDeadlinesCount}</div>
-            <div className="stat-label">Upcoming Deadlines</div>
+          <div className="ads-stat-card">
+            <div className="ads-stat-label">Upcoming Deadlines</div>
+            <div className="ads-stat-value">{upcomingDeadlinesCount}</div>
           </div>
         </div>
 
@@ -678,27 +606,47 @@ export default function AdminDashboard({
             TAB 1: COURSES MANAGEMENT
            ═══════════════════════════════════════════════════════════════════════ */}
         {activeTab === 'alert' && (
-          <section className="admin-card">
-            <h2>Homepage alert</h2>
+          <section className="campus-panel">
+            <h2 style={{ marginTop: 0 }}>Homepage Alert Banner</h2>
+            <p className="campus-muted" style={{ marginTop: 0, fontSize: '.85rem' }}>
+              When enabled, first-time visitors see this high-priority notice on the student homepage.
+            </p>
             {alertDraft ? (
-              <form onSubmit={saveAlert} className="form-group">
-                <label htmlFor="alert-message">Alert message</label>
-                <textarea id="alert-message" rows={4} maxLength={500} value={alertDraft.message}
-                  required={alertDraft.enabled} disabled={savingAlert}
-                  onChange={event => setAlertDraft({ ...alertDraft, message: event.target.value })} />
-                <label>
-                  <input type="checkbox" checked={alertDraft.enabled} disabled={savingAlert}
-                    onChange={event => setAlertDraft({ ...alertDraft, enabled: event.target.checked })} />
-                  {' '}Show alert on the homepage
+              <form onSubmit={saveAlert} style={{ display: 'grid', gap: '.85rem' }}>
+                <label className="campus-field" htmlFor="alert-message">
+                  <span>Alert Message *</span>
+                  <textarea
+                    id="alert-message"
+                    rows={4}
+                    maxLength={500}
+                    value={alertDraft.message}
+                    required={alertDraft.enabled}
+                    disabled={savingAlert}
+                    onChange={event => setAlertDraft({ ...alertDraft, message: event.target.value })}
+                  />
+                </label>
+                <label className="campus-check-row">
+                  <input
+                    type="checkbox"
+                    checked={alertDraft.enabled}
+                    disabled={savingAlert}
+                    onChange={event => setAlertDraft({ ...alertDraft, enabled: event.target.checked })}
+                  />
+                  <span>Show alert banner on the student homepage</span>
                 </label>
                 <div>
-                  <button className="btn-submit" type="submit"
-                    disabled={savingAlert || (alertDraft.enabled && !alertDraft.message.trim())}>
-                    {savingAlert ? 'Saving…' : 'Save alert'}
+                  <button
+                    className="onboarding-btn-primary"
+                    type="submit"
+                    disabled={savingAlert || (alertDraft.enabled && !alertDraft.message.trim())}
+                  >
+                    {savingAlert ? 'Saving…' : 'Save Homepage Alert'}
                   </button>
                 </div>
               </form>
-            ) : <p role="alert">Could not load the homepage alert. Check the database setup and reload.</p>}
+            ) : (
+              <p role="alert">Could not load the homepage alert. Check the database setup and reload.</p>
+            )}
           </section>
         )}
         {activeTab === 'courses' && (
@@ -1269,18 +1217,20 @@ export default function AdminDashboard({
                     )}
                   </div>
 
-                  {editingAgendaId && (
-                    <div className="form-group full">
-                      <label style={{ display: 'flex', alignItems: 'center', gap: '.5rem', fontWeight: 600 }}>
-                        <input
-                          type="checkbox"
-                          checked={agendaForm.notify}
-                          onChange={e => setAgendaField('notify', e.target.checked)}
-                        />
-                        Send a fresh notification to eligible students about this update (unchecked = silent edit)
-                      </label>
-                    </div>
-                  )}
+                  <div className="form-group full">
+                    <label className="campus-check-row">
+                      <input
+                        type="checkbox"
+                        checked={agendaForm.notify}
+                        onChange={e => setAgendaField('notify', e.target.checked)}
+                      />
+                      <span>
+                        {editingAgendaId
+                          ? 'Send a fresh push & inbox notification to eligible students about this update (unchecked = silent edit)'
+                          : 'Automatically send push & inbox notification to eligible students when published'}
+                      </span>
+                    </label>
+                  </div>
                 </div>
 
                 <button
@@ -1408,7 +1358,7 @@ export default function AdminDashboard({
           </>
         )}
       </div>
-    </>
+    </AdminShell>
   )
 }
 

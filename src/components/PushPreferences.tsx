@@ -25,10 +25,16 @@ export default function PushPreferences() {
   const [state, setState] = useState<State>('loading')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  const [group, setGroup] = useState('Unverified')
+  const [group, setGroup] = useState('No academic profile saved yet')
   const [urgentOnly, setUrgentOnly] = useState(false)
   const [worker, setWorker] = useState<ServiceWorkerRegistration | null>(null)
   const [reload, setReload] = useState(0)
+
+  useEffect(() => {
+    const onProfileChanged = () => setReload(n => n + 1)
+    window.addEventListener('campus:profile-updated', onProfileChanged)
+    return () => window.removeEventListener('campus:profile-updated', onProfileChanged)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -51,14 +57,20 @@ export default function PushPreferences() {
       }
 
       const config = await campusFetch<{
-        academicGroup?: Record<string,string> | null
+        academicGroup?: Record<string, string> | null
+        academicGroupLabel?: string | null
         publicKey: string | null
         subscribed: boolean
         preferences?: { urgentOnly?: boolean }
       }>('/api/campus/push')
 
       if (!active) return
-      setGroup(config.academicGroup ? Object.values(config.academicGroup).filter(Boolean).join(' / ') : 'No academic profile saved')
+      setGroup(
+        config.academicGroupLabel ||
+          (config.academicGroup
+            ? Object.values(config.academicGroup).filter(Boolean).join(' · ')
+            : 'No academic profile saved — receiving university-wide updates')
+      )
       setUrgentOnly(Boolean(config.preferences?.urgentOnly))
       if (!config.publicKey) {
         setState('setup')
@@ -70,10 +82,16 @@ export default function PushPreferences() {
       if (!active) return
 
       setWorker(registration)
-      if (Notification.permission !== 'granted' && config.subscribed) await campusFetch('/api/campus/push', { method: 'DELETE' })
+      if (Notification.permission !== 'granted' && config.subscribed) {
+        await campusFetch('/api/campus/push', { method: 'DELETE' })
+      }
       if (Notification.permission === 'denied') {
         setState('blocked')
-      } else if (Notification.permission === 'granted' && localStorage.getItem('campus.push.intent') !== 'off' && (subscription || config.subscribed || localStorage.getItem('campus.push.intent') === 'on')) {
+      } else if (
+        Notification.permission === 'granted' &&
+        localStorage.getItem('campus.push.intent') !== 'off' &&
+        (subscription || config.subscribed || localStorage.getItem('campus.push.intent') === 'on')
+      ) {
         const enabled = await syncPush(registration)
         if (active) setState(enabled ? 'on' : 'off')
       } else {
@@ -99,13 +117,15 @@ export default function PushPreferences() {
         setState('off')
         setMessage('Push notifications turned off for this device. You will still see updates in your in-app inbox.')
       } else {
-        const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission()
+        const permission =
+          Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission()
         if (permission !== 'granted') {
           setState(permission === 'denied' ? 'blocked' : 'off')
           return
         }
         await syncPush(worker, true)
         setState('on')
+        setReload(n => n + 1)
         setMessage('Notifications enabled for this device.')
       }
     } catch {
@@ -126,7 +146,11 @@ export default function PushPreferences() {
         body: JSON.stringify({ urgentOnly: next }),
       })
       localStorage.setItem('campus.push.urgent', next ? '1' : '0')
-      setMessage(next ? 'Updated: only urgent & emergency alerts will push to this device.' : 'Updated: all relevant updates for your academic group will push to this device.')
+      setMessage(
+        next
+          ? 'Updated: only urgent & emergency alerts will push to this device.'
+          : 'Updated: all relevant updates for your academic group will push to this device.'
+      )
     } catch {
       setUrgentOnly(!next)
       setMessage('Could not save your notification preference.')
@@ -162,8 +186,8 @@ export default function PushPreferences() {
 
       {state === 'unsupported' && (
         <p className="campus-muted">
-          This browser does not support Web Push notifications. You will still receive all relevant announcements inside your{' '}
-          <Link href="/notifications">Notification Inbox</Link>.
+          This browser does not support Web Push notifications. Use Chrome, Edge, Firefox, or Safari (installed to Home Screen on iOS 16.4+) for background alerts, or check your{' '}
+          <Link href="/notifications">Notification Inbox</Link> anytime.
         </p>
       )}
 
@@ -175,49 +199,78 @@ export default function PushPreferences() {
       )}
 
       {state === 'off' && (
-        <div>
-          <p>
-            Get timely alerts for examination timetables, assignment deadlines, timetable changes, and emergency announcements for your academic group — even when MELNEST Campus is closed.
+        <div style={{ display: 'grid', gap: '.75rem' }}>
+          <p style={{ margin: 0 }}>
+            Get timely system alerts for examination timetables, assignment deadlines, timetable changes, and emergency announcements for your academic group — even when MELNEST Campus is minimised, closed, or your screen is locked.
           </p>
-          <p className="campus-muted" style={{ fontSize: '.84rem' }}>
-            No account, email, or phone number required. Changing your academic group in Settings automatically updates what alerts this device receives.
+          <p className="campus-muted" style={{ fontSize: '.84rem', margin: 0 }}>
+            Current audience: <strong>{group}</strong>. Changing your academic group in{' '}
+            <Link href="/preferences">Academic Preferences</Link> automatically updates what alerts this device receives.
           </p>
-          <button type="button" className="onboarding-btn-primary" disabled={busy} onClick={() => void toggle()}>
-            {busy ? 'Enabling…' : 'Enable Notifications'}
-          </button>
+          <div>
+            <button type="button" className="onboarding-btn-primary" disabled={busy} onClick={() => void toggle()}>
+              {busy ? 'Enabling…' : 'Enable Notifications'}
+            </button>
+          </div>
         </div>
       )}
 
       {state === 'on' && (
         <div style={{ display: 'grid', gap: '.75rem' }}>
           <p style={{ margin: 0 }}>
-            <span className="dash-pill pinned">Active</span> This device is subscribed to push alerts for your saved academic group.
+            <span className="dash-pill pinned">Active</span> Subscribed to push alerts for{' '}
+            <strong>{group}</strong>.
           </p>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '.5rem', fontSize: '.88rem' }}>
+          <label className="campus-check-row">
             <input
               type="checkbox"
               checked={urgentOnly}
               disabled={busy}
               onChange={e => void updateUrgentOnly(e.target.checked)}
             />
-            Only send push alerts for urgent / emergency announcements (still show all updates in inbox)
+            <span>Only send push alerts for urgent / emergency announcements (still show all updates in inbox)</span>
           </label>
-          <div>
+          <div className="campus-actions">
+            <button
+              type="button"
+              className="onboarding-btn-secondary"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                setMessage('')
+                try {
+                  await campusFetch('/api/campus/push', { action: 'test' })
+                  setMessage('Test notification sent! Check your operating system notification banner or tray.')
+                } catch (e) {
+                  setMessage(e instanceof Error ? e.message : 'Test failed.')
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              Send Test Notification
+            </button>
             <button type="button" className="onboarding-btn-secondary" disabled={busy} onClick={() => void toggle()}>
-              {busy ? 'Updating…' : 'Turn Off Push Notifications'}
+              {busy ? 'Updating…' : 'Turn Off Push'}
             </button>
           </div>
         </div>
       )}
 
       {state === 'blocked' && (
-        <div>
-          <p>
-            Notifications are currently blocked for this site in your browser settings. To re-enable them, open your browser&apos;s site settings (lock/tune icon in the address bar or device App Settings), set Notifications to <strong>Allow</strong>, and check again.
+        <div style={{ display: 'grid', gap: '.65rem' }}>
+          <p style={{ margin: 0 }}>
+            Notifications are currently blocked for this site in your browser or OS settings. To re-enable them:
           </p>
-          <button type="button" className="onboarding-btn-secondary" onClick={() => setReload(n => n + 1)}>
-            Check Permission Again
-          </button>
+          <ol className="install-steps">
+            <li>Open the site permissions icon in your browser address bar (or device Settings → Apps → Notifications).</li>
+            <li>Change Notifications to <strong>Allow</strong>, then click the button below.</li>
+          </ol>
+          <div>
+            <button type="button" className="onboarding-btn-secondary" onClick={() => setReload(n => n + 1)}>
+              Check Permission Again
+            </button>
+          </div>
         </div>
       )}
 
@@ -230,27 +283,64 @@ export default function PushPreferences() {
         </div>
       )}
 
-      {state !== 'loading' && typeof window !== 'undefined' && <details>
-        <summary>Notification settings and diagnostics</summary>
-        <p>Home Screen app: {detectIosAndStandalone().isStandalone ? 'yes' : 'no'}. Permission: {window.Notification?.permission || 'unavailable'}.
-          Worker: {worker?.active ? 'active' : 'unverified'}. Subscription and server sync: {state === 'on' ? 'verified' : 'unverified'}.</p>
-        <p>Academic targeting: {group}. <Link href="/preferences">Academic preferences</Link></p>
-        <p>Last successful sync: {localStorage.getItem('campus.push.verified') || 'none recorded'}.</p>
-        <button type="button" disabled={busy} onClick={() => { setState('loading'); setReload(n => n + 1) }}>Refresh notification status</button>
-        {worker && Notification.permission === 'granted' && <button type="button" disabled={busy} onClick={async () => {
-          setBusy(true)
-          try { await syncPush(worker, true); setState('on'); setMessage('Subscription repaired.') }
-          catch { setMessage('Repair failed. Check connectivity and try again.') } finally { setBusy(false) }
-        }}>Repair notification subscription</button>}
-        {state === 'on' && <button type="button" disabled={busy} onClick={async () => {
-          setBusy(true)
-          try { await campusFetch('/api/campus/push', { action: 'test' }); setMessage('Test queued for this device. Check your system notifications.') }
-          catch (e) { setMessage(e instanceof Error ? e.message : 'Test failed.') } finally { setBusy(false) }
-        }}>Send test notification</button>}
-        <p>Check notification and Lock Screen permissions for the browser or installed app. Check Focus or Do Not Disturb, Data Saver, background data and battery restrictions. Some Android manufacturers also require allowing background activity. Reopen the app after force-stop.</p>
-      </details>}
+      {state !== 'loading' && typeof window !== 'undefined' && (
+        <details style={{ marginTop: '.65rem' }}>
+          <summary style={{ fontSize: '.86rem' }}>Device diagnostics &amp; background delivery tips</summary>
+          <div style={{ display: 'grid', gap: '.5rem', marginTop: '.55rem', fontSize: '.84rem', color: 'var(--text2)' }}>
+            <p style={{ margin: 0 }}>
+              Installed PWA: <strong>{detectIosAndStandalone().isStandalone ? 'Yes' : 'No (Browser tab)'}</strong> ·
+              Permission: <strong>{window.Notification?.permission || 'unavailable'}</strong> ·
+              Service Worker: <strong>{worker?.active ? 'Active' : 'Pending'}</strong> ·
+              Server Sync: <strong>{state === 'on' ? 'Verified' : 'Inactive'}</strong>
+            </p>
+            <p style={{ margin: 0 }}>
+              Academic targeting: <strong>{group}</strong> · <Link href="/preferences">Change group</Link>
+            </p>
+            <p style={{ margin: 0 }}>
+              Last verified sync: <code>{localStorage.getItem('campus.push.verified') || 'None'}</code>
+            </p>
+            <div className="campus-actions">
+              <button
+                type="button"
+                className="onboarding-btn-secondary"
+                disabled={busy}
+                onClick={() => {
+                  setState('loading')
+                  setReload(n => n + 1)
+                }}
+              >
+                Refresh Status
+              </button>
+              {worker && Notification.permission === 'granted' && (
+                <button
+                  type="button"
+                  className="onboarding-btn-secondary"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true)
+                    try {
+                      await syncPush(worker, true)
+                      setState('on')
+                      setMessage('Subscription repaired and synchronized.')
+                    } catch {
+                      setMessage('Repair failed. Check connectivity and try again.')
+                    } finally {
+                      setBusy(false)
+                    }
+                  }}
+                >
+                  Repair Subscription
+                </button>
+              )}
+            </div>
+            <p style={{ margin: 0, fontSize: '.8rem', color: 'var(--text3)' }}>
+              <strong>Background &amp; Lock Screen tips:</strong> Allow Lock Screen alerts and disable Focus / Do Not Disturb suppression for your browser or installed PWA. On Android devices with aggressive battery savers, allow unrestricted background data/activity and reopen the app if force-stopped.
+            </p>
+          </div>
+        </details>
+      )}
       {message && (
-        <p role="status" style={{ marginTop: '.75rem', fontSize: '.86rem', color: 'var(--accent2)' }}>
+        <p role="status" style={{ marginTop: '.75rem', fontSize: '.86rem', color: 'var(--accent2)', fontWeight: 600 }}>
           {message}
         </p>
       )}

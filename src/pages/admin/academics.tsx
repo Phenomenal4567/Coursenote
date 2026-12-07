@@ -1,5 +1,7 @@
 import { FormEvent, useMemo, useState } from 'react'
-import CampusLayout from '../../components/CampusLayout'
+import AdminShell from '../../components/AdminShell'
+import AdminSkeleton from '../../components/AdminSkeleton'
+import { useConfirm } from '../../components/ConfirmDialog'
 import { adminPage } from '../../lib/campus-api'
 import { campusFetch, useCampus } from '../../lib/campus-client'
 import type { AcademicCatalogue } from '../../lib/academics'
@@ -17,6 +19,7 @@ const ALL_LEVEL_OPTIONS = ['100', '200', '300', '400', '500', '600']
 
 export default function AdminAcademicsPage() {
   const { data, error, reload } = useCampus<AdminAcademicData>('/api/admin/academics')
+  const { confirm, confirmDialog } = useConfirm()
   const [section, setSection] = useState<Section>('colleges')
   const [selectedUni, setSelectedUni] = useState('lasustech')
   const [selectedCollege, setSelectedCollege] = useState('')
@@ -135,83 +138,107 @@ export default function AdminAcademicsPage() {
     }))
   }
 
+  async function confirmDelete(label: string, detail: string, payload: Record<string, unknown>) {
+    const ok = await confirm({
+      title: `Delete ${label}`,
+      message: detail,
+      confirmLabel: 'Delete',
+      danger: true,
+    })
+    if (ok) void mutate(payload, 'DELETE')
+  }
+
   return (
-    <CampusLayout admin title="Academic Structure Management">
-      <p className="campus-muted">
-        Manage universities, colleges, departments, degree programmes, applicable levels, semesters, and academic courses.
-        Deletion is automatically blocked when child records, student profiles, or course materials depend on a record.
-      </p>
+    <AdminShell
+      title="Academic Structure Management"
+      subtitle="Manage universities, colleges, departments, degree programmes, applicable levels, semesters, and academic courses."
+    >
+      {confirmDialog}
+
+      {!data && !error && <AdminSkeleton cards={5} rows={4} />}
 
       {data && (
-        <div className="campus-actions" style={{ marginBottom: '1rem' }}>
-          <span>
-            <strong>{data.universities.length}</strong> Universit{data.universities.length === 1 ? 'y' : 'ies'} ·{' '}
-            <strong>{data.colleges.length}</strong> Colleges ·{' '}
-            <strong>{data.departments.length}</strong> Departments ·{' '}
-            <strong>{data.programmes.length}</strong> Programmes ·{' '}
-            <strong>{data.profileCount}</strong> Saved Device Profiles
-          </span>
+        <div className="ads-admin-grid">
+          <div className="ads-stat-card">
+            <div className="ads-stat-label">Universities</div>
+            <div className="ads-stat-value">{data.universities.length}</div>
+          </div>
+          <div className="ads-stat-card">
+            <div className="ads-stat-label">Colleges</div>
+            <div className="ads-stat-value">{data.colleges.length}</div>
+          </div>
+          <div className="ads-stat-card">
+            <div className="ads-stat-label">Departments</div>
+            <div className="ads-stat-value">{data.departments.length}</div>
+          </div>
+          <div className="ads-stat-card">
+            <div className="ads-stat-label">Programmes</div>
+            <div className="ads-stat-value">{data.programmes.length}</div>
+          </div>
+          <div className="ads-stat-card">
+            <div className="ads-stat-label">Device Profiles</div>
+            <div className="ads-stat-value">{data.profileCount}</div>
+          </div>
         </div>
       )}
 
       {data?.source === 'seed-fallback' && (
-        <div className="campus-panel" role="status" style={{ borderColor: 'var(--accent)' }}>
-          <strong>Verified LASUSTECH Seed Active (Read-Only Preview)</strong>
-          <p className="campus-muted" style={{ marginBottom: 0 }}>
-            The official LASUSTECH academic structure (5 colleges, 44 departments, 45 programmes) is currently served from the verified built-in seed.
-            Run <code>prisma/campus-academics.sql</code> in your Supabase SQL Editor to persist edits and add new academic records in PostgreSQL.
-          </p>
+        <div className="admin-banner warn" role="status">
+          <div>
+            <strong>Verified LASUSTECH Seed Active (Read-Only Preview):</strong> Run <code>prisma/campus-academics.sql</code> in Supabase SQL Editor to persist edits in PostgreSQL.
+          </div>
         </div>
       )}
 
       {(error || status) && (
-        <p role={status?.kind === 'err' || error ? 'alert' : 'status'} style={{ fontWeight: 600 }}>
+        <div
+          className={`admin-banner ${status?.kind === 'err' || error ? 'error' : 'success'}`}
+          role={status?.kind === 'err' || error ? 'alert' : 'status'}
+        >
           {status?.text || error}
-        </p>
+        </div>
       )}
 
       {/* Institution Context Selector + Section Tabs */}
-      <div className="campus-panel" style={{ padding: '1rem 1.25rem' }}>
-        <div className="campus-actions" style={{ justifyContent: 'space-between' }}>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '.5rem', fontWeight: 600 }}>
-            Institution:
-            <select
-              value={selectedUni}
-              onChange={e => {
-                setSelectedUni(e.target.value)
-                setSelectedCollege('')
-                setSelectedDept('')
-              }}
-              style={{ width: 'auto' }}
-            >
-              {(data?.universities || []).map(u => (
-                <option key={u.id} value={u.id}>
-                  {u.name} {u.active === false ? '(Inactive)' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="campus-actions">
-            {(
-              [
-                ['universities', 'Universities'],
-                ['colleges', 'Colleges'],
-                ['departments', 'Departments'],
-                ['programmes', 'Programmes & Levels'],
-                ['courses', 'Semesters & Courses'],
-              ] as [Section, string][]
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                className={section === key ? 'primary' : ''}
-                onClick={() => setSection(key)}
-              >
-                {label}
-              </button>
+      <div className="campus-panel admin-toolbar" style={{ justifyContent: 'space-between' }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '.55rem', fontWeight: 600, fontSize: '.86rem' }}>
+          <span>Institution:</span>
+          <select
+            value={selectedUni}
+            onChange={e => {
+              setSelectedUni(e.target.value)
+              setSelectedCollege('')
+              setSelectedDept('')
+            }}
+            style={{ width: 'auto', minWidth: '210px' }}
+          >
+            {(data?.universities || []).map(u => (
+              <option key={u.id} value={u.id}>
+                {u.name} {u.active === false ? '(Inactive)' : ''}
+              </option>
             ))}
-          </div>
+          </select>
+        </label>
+
+        <div className="campus-actions">
+          {(
+            [
+              ['universities', 'Universities'],
+              ['colleges', 'Colleges'],
+              ['departments', 'Departments'],
+              ['programmes', 'Programmes & Levels'],
+              ['courses', 'Semesters & Courses'],
+            ] as [Section, string][]
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={`ads-preset-btn${section === key ? ' active' : ''}`}
+              onClick={() => setSection(key)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -257,12 +284,13 @@ export default function AdminAcademicsPage() {
                 Available for student onboarding
               </label>
               <div className="campus-actions">
-                <button type="submit" disabled={busy}>
+                <button type="submit" className="onboarding-btn-primary" disabled={busy}>
                   {uniForm.isEdit ? 'Save changes' : 'Add university'}
                 </button>
                 {uniForm.isEdit && (
                   <button
                     type="button"
+                    className="onboarding-btn-secondary"
                     onClick={() => setUniForm({ id: '', name: '', short_name: '', active: true, isEdit: false })}
                   >
                     Cancel
@@ -283,6 +311,7 @@ export default function AdminAcademicsPage() {
                 <div className="campus-actions">
                   <button
                     type="button"
+                    className="onboarding-btn-secondary"
                     onClick={() =>
                       setUniForm({
                         id: u.id,
@@ -297,12 +326,15 @@ export default function AdminAcademicsPage() {
                   </button>
                   <button
                     type="button"
+                    className="btn-danger"
                     disabled={busy}
-                    onClick={() => {
-                      if (confirm(`Delete university "${u.name}"? This is only allowed when it has no colleges or materials.`)) {
-                        void mutate({ entity: 'university', id: u.id }, 'DELETE')
-                      }
-                    }}
+                    onClick={() =>
+                      void confirmDelete(
+                        'University',
+                        `Delete university "${u.name}"? Deletion is automatically blocked if it still has colleges or materials.`,
+                        { entity: 'university', id: u.id }
+                      )
+                    }
                   >
                     Delete
                   </button>
@@ -337,11 +369,11 @@ export default function AdminAcademicsPage() {
                 />
               </label>
               <div className="campus-actions">
-                <button type="submit" disabled={busy || !selectedUni}>
+                <button type="submit" className="onboarding-btn-primary" disabled={busy || !selectedUni}>
                   {colForm.isEdit ? 'Save changes' : 'Add college'}
                 </button>
                 {colForm.isEdit && (
-                  <button type="button" onClick={() => setColForm({ id: '', name: '', code: '', isEdit: false })}>
+                  <button type="button" className="onboarding-btn-secondary" onClick={() => setColForm({ id: '', name: '', code: '', isEdit: false })}>
                     Cancel
                   </button>
                 )}
@@ -360,6 +392,7 @@ export default function AdminAcademicsPage() {
                   <div className="campus-actions">
                     <button
                       type="button"
+                      className="onboarding-btn-secondary"
                       onClick={() => {
                         setSelectedCollege(c.id)
                         setSection('departments')
@@ -369,18 +402,22 @@ export default function AdminAcademicsPage() {
                     </button>
                     <button
                       type="button"
+                      className="onboarding-btn-secondary"
                       onClick={() => setColForm({ id: c.id, name: c.name, code: c.code || '', isEdit: true })}
                     >
                       Edit
                     </button>
                     <button
                       type="button"
+                      className="btn-danger"
                       disabled={busy}
-                      onClick={() => {
-                        if (confirm(`Delete college "${c.name}"?`)) {
-                          void mutate({ entity: 'college', id: c.id }, 'DELETE')
-                        }
-                      }}
+                      onClick={() =>
+                        void confirmDelete(
+                          'College',
+                          `Delete college "${c.name}"? Deletion is blocked while departments or profiles depend on it.`,
+                          { entity: 'college', id: c.id }
+                        )
+                      }
                     >
                       Delete
                     </button>
@@ -424,11 +461,11 @@ export default function AdminAcademicsPage() {
                 />
               </label>
               <div className="campus-actions">
-                <button type="submit" disabled={busy || !activeCollegeId}>
+                <button type="submit" className="onboarding-btn-primary" disabled={busy || !activeCollegeId}>
                   {deptForm.isEdit ? 'Save changes' : 'Add department'}
                 </button>
                 {deptForm.isEdit && (
-                  <button type="button" onClick={() => setDeptForm({ id: '', name: '', isEdit: false })}>
+                  <button type="button" className="onboarding-btn-secondary" onClick={() => setDeptForm({ id: '', name: '', isEdit: false })}>
                     Cancel
                   </button>
                 )}
@@ -449,6 +486,7 @@ export default function AdminAcademicsPage() {
                   <div className="campus-actions">
                     <button
                       type="button"
+                      className="onboarding-btn-secondary"
                       onClick={() => {
                         setSelectedDept(d.id)
                         setSection('programmes')
@@ -456,17 +494,16 @@ export default function AdminAcademicsPage() {
                     >
                       Manage programmes →
                     </button>
-                    <button type="button" onClick={() => setDeptForm({ id: d.id, name: d.name, isEdit: true })}>
+                    <button type="button" className="onboarding-btn-secondary" onClick={() => setDeptForm({ id: d.id, name: d.name, isEdit: true })}>
                       Edit
                     </button>
                     <button
                       type="button"
+                      className="btn-danger"
                       disabled={busy}
-                      onClick={() => {
-                        if (confirm(`Delete department "${d.name}"?`)) {
-                          void mutate({ entity: 'department', id: d.id }, 'DELETE')
-                        }
-                      }}
+                      onClick={() =>
+                        void confirmDelete('Department', `Delete department "${d.name}"?`, { entity: 'department', id: d.id })
+                      }
                     >
                       Delete
                     </button>
@@ -547,12 +584,13 @@ export default function AdminAcademicsPage() {
               </fieldset>
 
               <div className="campus-actions">
-                <button type="submit" disabled={busy || !activeDeptId || progForm.levels.length === 0}>
+                <button type="submit" className="onboarding-btn-primary" disabled={busy || !activeDeptId || progForm.levels.length === 0}>
                   {progForm.isEdit ? 'Save programme' : 'Add programme'}
                 </button>
                 {progForm.isEdit && (
                   <button
                     type="button"
+                    className="onboarding-btn-secondary"
                     onClick={() =>
                       setProgForm({ id: '', name: '', degree: 'B.Sc.', levels: ['100', '200', '300', '400'], isEdit: false })
                     }
@@ -581,6 +619,7 @@ export default function AdminAcademicsPage() {
                   <div className="campus-actions">
                     <button
                       type="button"
+                      className="onboarding-btn-secondary"
                       onClick={() =>
                         setProgForm({
                           id: p.id,
@@ -595,12 +634,11 @@ export default function AdminAcademicsPage() {
                     </button>
                     <button
                       type="button"
+                      className="btn-danger"
                       disabled={busy}
-                      onClick={() => {
-                        if (confirm(`Delete programme "${p.name}"?`)) {
-                          void mutate({ entity: 'programme', id: p.id }, 'DELETE')
-                        }
-                      }}
+                      onClick={() =>
+                        void confirmDelete('Programme', `Delete programme "${p.name}"?`, { entity: 'programme', id: p.id })
+                      }
                     >
                       Delete
                     </button>
@@ -636,7 +674,7 @@ export default function AdminAcademicsPage() {
                   onChange={e => setSemForm(f => ({ ...f, name: e.target.value }))}
                 />
               </label>
-              <button type="submit" disabled={busy}>
+              <button type="submit" className="onboarding-btn-primary" disabled={busy}>
                 Save semester
               </button>
             </form>
@@ -646,12 +684,15 @@ export default function AdminAcademicsPage() {
                 <div className="campus-actions" style={{ marginTop: '.35rem' }}>
                   <button
                     type="button"
+                    className="btn-danger"
                     disabled={busy}
-                    onClick={() => {
-                      if (confirm(`Delete semester "${s.name}"?`)) {
-                        void mutate({ entity: 'semester', university_id: selectedUni, code: s.code }, 'DELETE')
-                      }
-                    }}
+                    onClick={() =>
+                      void confirmDelete('Semester', `Delete semester "${s.name}"?`, {
+                        entity: 'semester',
+                        university_id: selectedUni,
+                        code: s.code,
+                      })
+                    }
                   >
                     Delete
                   </button>
@@ -718,7 +759,7 @@ export default function AdminAcademicsPage() {
                   ))}
                 </select>
               </label>
-              <button type="submit" disabled={busy}>
+              <button type="submit" className="onboarding-btn-primary" disabled={busy}>
                 {courseForm.id ? 'Update course' : 'Add course to catalogue'}
               </button>
             </form>
@@ -732,12 +773,14 @@ export default function AdminAcademicsPage() {
                 <div className="campus-actions">
                   <button
                     type="button"
+                    className="btn-danger"
                     disabled={busy}
-                    onClick={() => {
-                      if (confirm(`Delete course "${c.code}" from catalogue?`)) {
-                        void mutate({ entity: 'course', id: c.id }, 'DELETE')
-                      }
-                    }}
+                    onClick={() =>
+                      void confirmDelete('Academic Course', `Delete "${c.code}" from the academic catalogue?`, {
+                        entity: 'course',
+                        id: c.id,
+                      })
+                    }
                   >
                     Delete
                   </button>
@@ -747,6 +790,6 @@ export default function AdminAcademicsPage() {
           </section>
         </div>
       )}
-    </CampusLayout>
+    </AdminShell>
   )
 }
