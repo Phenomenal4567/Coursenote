@@ -1,10 +1,14 @@
 import { audience, database, expectValue, field } from './campus-api'
 import { AGENDA_CATEGORIES } from './notice-types'
+import { MAX_AUDIENCE_GROUPS } from './targeting'
 import { supabaseAdmin } from './supabase'
 import type { AgendaItem } from './supabase'
 
 export function groups(value: unknown) {
-  expectValue(Array.isArray(value) && value.length <= 12, 'Choose up to twelve academic groups.')
+  expectValue(
+    Array.isArray(value) && value.length <= MAX_AUDIENCE_GROUPS,
+    `Choose up to ${MAX_AUDIENCE_GROUPS} academic audience combinations.`
+  )
   return value.map(item => {
     expectValue(item && typeof item === 'object', 'Choose a valid audience.')
     const group = audience(item)

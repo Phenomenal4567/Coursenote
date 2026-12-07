@@ -11,6 +11,8 @@ export const AUDIENCE_FIELDS = [
 export type AudienceField = (typeof AUDIENCE_FIELDS)[number]
 export type AudienceGroup = Partial<Record<AudienceField, string>>
 
+export const MAX_AUDIENCE_GROUPS = 200
+
 const SAFE_TOKEN = /^[A-Za-z0-9_-]{1,160}$/
 
 /**
@@ -42,8 +44,8 @@ export function normalizeAudienceGroup(input: unknown): AudienceGroup {
  */
 export function normalizeAudienceGroups(audiencesInput: unknown, legacyAudienceInput?: unknown): AudienceGroup[] {
   if (Array.isArray(audiencesInput)) {
-    if (audiencesInput.length > 12) {
-      throw new Error('Choose up to twelve academic audience groups.')
+    if (audiencesInput.length > MAX_AUDIENCE_GROUPS) {
+      throw new Error(`Choose up to ${MAX_AUDIENCE_GROUPS} academic audience combinations.`)
     }
     return audiencesInput
       .map(item => normalizeAudienceGroup(item))
@@ -145,8 +147,141 @@ export function matchesCourseMaterial(
   return true
 }
 
+export interface MatrixCatalogueLike {
+  universities?: Array<{ id: string; name: string; short_name?: string }>
+  colleges?: Array<{ id: string; name: string; code?: string; university_id?: string }>
+  departments?: Array<{ id: string; name: string; college_id?: string }>
+  programmes?: Array<{ id: string; name: string; department_id?: string }>
+}
+
+export interface AudienceMatrixState {
+  universityId: string
+  collegeIds: string[]
+  departmentIds: string[]
+  levels: string[]
+}
+
 /**
- * Formats audience groups into concise, human-readable badges for students and admins.
+ * Compiles multi-checked Colleges, Departments, and Levels into an array of `AudienceGroup`s.
+ * - If no colleges & no departments are checked: targets all colleges in `universityId`.
+ * - If colleges are checked: for each checked college, targets its checked departments (if any belong to it),
+ *   otherwise targets the entire checked college.
+ * - Multiplies unit targets across checked `levels` (or omits `level` if all levels are included).
+ */
+export function buildAudiencesFromMatrix(
+  matrix: AudienceMatrixState,
+  catalogue?: MatrixCatalogueLike | null
+): AudienceGroup[] {
+  const uni = matrix.universityId || catalogue?.universities?.[0]?.id || 'lasustech'
+  const deptToCollege = new Map<string, string>()
+  for (const d of catalogue?.departments || []) {
+    if (d.id && d.college_id) deptToCollege.set(d.id, d.college_id)
+  }
+
+  const uniqueColleges = [...new Set(matrix.collegeIds.filter(Boolean))]
+  const uniqueDepts = [...new Set(matrix.departmentIds.filter(Boolean))]
+  const uniqueLevels = [...new Set(matrix.levels.filter(Boolean))].sort((a, b) => Number(a) - Number(b))
+
+  const units: AudienceGroup[] = []
+
+  if (uniqueColleges.length === 0 && uniqueDepts.length === 0) {
+    units.push({ university_id: uni })
+  } else if (uniqueColleges.length > 0) {
+    for (const cId of uniqueColleges) {
+      const matchingDepts = uniqueDepts.filter(dId => deptToCollege.get(dId) === cId)
+      if (matchingDepts.length > 0) {
+        for (const dId of matchingDepts) {
+          units.push({ university_id: uni, college_id: cId, department_id: dId })
+        }
+      } else {
+        units.push({ university_id: uni, college_id: cId })
+      }
+    }
+    // Include any checked department whose college wasn't in uniqueColleges
+    for (const dId of uniqueDepts) {
+      const parentCol = deptToCollege.get(dId)
+      if (!parentCol || !uniqueColleges.includes(parentCol)) {
+        units.push({
+          university_id: uni,
+          ...(parentCol ? { college_id: parentCol } : {}),
+          department_id: dId,
+        })
+      }
+    }
+  } else {
+    for (const dId of uniqueDepts) {
+      const parentCol = deptToCollege.get(dId)
+      units.push({
+        university_id: uni,
+        ...(parentCol ? { college_id: parentCol } : {}),
+        department_id: dId,
+      })
+    }
+  }
+
+  if (uniqueLevels.length === 0) {
+    return units
+  }
+
+  const expanded: AudienceGroup[] = []
+  for (const unit of units) {
+    for (const lvl of uniqueLevels) {
+      expanded.push({ ...unit, level: lvl })
+    }
+  }
+  return expanded
+}
+
+function canonicalGroupKey(g: AudienceGroup): string {
+  return AUDIENCE_FIELDS.map(f => `${f}=${g[f] || ''}`).join('|')
+}
+
+/**
+ * Attempts to reverse-parse an `AudienceGroup[]` array into `{ universityId, collegeIds, departmentIds, levels }`.
+ * Returns `null` if the groups represent an asymmetric custom rule (e.g. 100L COET + 400L CASS).
+ */
+export function parseMatrixFromAudiences(
+  groups: AudienceGroup[] | null | undefined,
+  catalogue?: MatrixCatalogueLike | null
+): AudienceMatrixState | null {
+  const normalized = normalizeAudienceGroups(groups)
+  if (normalized.length === 0) return null
+  if (normalized.some(g => Boolean(g.programme_id))) return null
+
+  const unis = [...new Set(normalized.map(g => g.university_id).filter(Boolean))] as string[]
+  if (unis.length > 1) return null
+  const universityId = unis[0] || catalogue?.universities?.[0]?.id || 'lasustech'
+
+  const collegeIds = [...new Set(normalized.map(g => g.college_id).filter(Boolean))] as string[]
+  const departmentIds = [...new Set(normalized.map(g => g.department_id).filter(Boolean))] as string[]
+  const levels = (
+    [...new Set(normalized.map(g => g.level).filter(Boolean))] as string[]
+  ).sort((a, b) => Number(a) - Number(b))
+
+  // If some rows specify a level and others don't, it's asymmetric
+  const hasLevelCount = normalized.filter(g => Boolean(g.level)).length
+  if (hasLevelCount > 0 && hasLevelCount !== normalized.length) return null
+
+  const candidate: AudienceMatrixState = {
+    universityId,
+    collegeIds,
+    departmentIds,
+    levels,
+  }
+
+  const rebuilt = buildAudiencesFromMatrix(candidate, catalogue)
+  const expectedSet = new Set(normalized.map(canonicalGroupKey))
+  const rebuiltSet = new Set(rebuilt.map(canonicalGroupKey))
+  if (expectedSet.size !== rebuiltSet.size) return null
+  for (const k of expectedSet) {
+    if (!rebuiltSet.has(k)) return null
+  }
+  return candidate
+}
+
+/**
+ * Formats audience groups into concise, human-readable badges for students and admins,
+ * automatically collapsing multi-checked levels, departments, and colleges.
  */
 export function describeAudienceGroups(
   groups: AudienceGroup[] | null | undefined,
@@ -154,28 +289,161 @@ export function describeAudienceGroups(
 ): string {
   const normalized = normalizeAudienceGroups(groups)
   if (normalized.length === 0) return 'All universities'
-  return normalized
-    .map(g => {
+
+  // Step 1: Collapse levels for identical (university, college, department, programme) units
+  const unitMap = new Map<
+    string,
+    {
+      uni: string
+      col: string
+      dept: string
+      prog: string
+      allLevels: boolean
+      levels: Set<string>
+    }
+  >()
+
+  for (const g of normalized) {
+    const key = `${g.university_id || ''}|${g.college_id || ''}|${g.department_id || ''}|${g.programme_id || ''}`
+    let entry = unitMap.get(key)
+    if (!entry) {
+      entry = {
+        uni: g.university_id || '',
+        col: g.college_id || '',
+        dept: g.department_id || '',
+        prog: g.programme_id || '',
+        allLevels: false,
+        levels: new Set<string>(),
+      }
+      unitMap.set(key, entry)
+    }
+    if (!g.level) entry.allLevels = true
+    else entry.levels.add(g.level)
+  }
+
+  // Step 2: Collapse multiple departments in the same (uni, col) sharing the exact same levels
+  const deptCollapsedMap = new Map<
+    string,
+    {
+      uni: string
+      col: string
+      depts: string[]
+      prog: string
+      levelsLabel: string
+    }
+  >()
+
+  for (const u of unitMap.values()) {
+    const sortedLvls = u.allLevels
+      ? []
+      : [...u.levels].sort((a, b) => Number(a) - Number(b)).map(l => `${l}L`)
+    const levelsLabel = sortedLvls.join(', ')
+
+    if (u.dept && !u.prog) {
+      const collapseKey = `dept|${u.uni}|${u.col}|${levelsLabel}`
+      const existing = deptCollapsedMap.get(collapseKey)
+      if (existing) {
+        existing.depts.push(u.dept)
+        continue
+      }
+      deptCollapsedMap.set(collapseKey, {
+        uni: u.uni,
+        col: u.col,
+        depts: [u.dept],
+        prog: '',
+        levelsLabel,
+      })
+    } else {
+      const uniqueKey = `single|${u.uni}|${u.col}|${u.dept}|${u.prog}|${levelsLabel}`
+      deptCollapsedMap.set(uniqueKey, {
+        uni: u.uni,
+        col: u.col,
+        depts: u.dept ? [u.dept] : [],
+        prog: u.prog,
+        levelsLabel,
+      })
+    }
+  }
+
+  // Step 3: Collapse multiple whole-colleges in the same uni sharing the exact same levels
+  const colCollapsedMap = new Map<
+    string,
+    {
+      uni: string
+      cols: string[]
+      depts: string[]
+      prog: string
+      levelsLabel: string
+    }
+  >()
+
+  for (const item of deptCollapsedMap.values()) {
+    if (item.col && item.depts.length === 0 && !item.prog) {
+      const collapseKey = `col|${item.uni}|${item.levelsLabel}`
+      const existing = colCollapsedMap.get(collapseKey)
+      if (existing) {
+        existing.cols.push(item.col)
+        continue
+      }
+      colCollapsedMap.set(collapseKey, {
+        uni: item.uni,
+        cols: [item.col],
+        depts: [],
+        prog: '',
+        levelsLabel: item.levelsLabel,
+      })
+    } else {
+      const uniqueKey = `item|${item.uni}|${item.col}|${item.depts.join(',')}|${item.prog}|${item.levelsLabel}`
+      colCollapsedMap.set(uniqueKey, {
+        uni: item.uni,
+        cols: item.col ? [item.col] : [],
+        depts: item.depts,
+        prog: item.prog,
+        levelsLabel: item.levelsLabel,
+      })
+    }
+  }
+
+  return [...colCollapsedMap.values()]
+    .map(item => {
       const parts: string[] = []
-      if (g.university_id) {
-        const u = catalogue?.universities.find(x => x.id === g.university_id)
-        parts.push(u?.short_name || u?.name || g.university_id.toUpperCase())
+      if (item.uni) {
+        const u = catalogue?.universities.find(x => x.id === item.uni)
+        parts.push(u?.short_name || u?.name || item.uni.toUpperCase())
       }
-      if (g.college_id) {
-        const c = catalogue?.colleges.find(x => x.id === g.college_id)
-        parts.push(c?.code || c?.name || g.college_id)
+      if (item.cols.length > 0) {
+        const colNames = item.cols.map(cId => {
+          const c = catalogue?.colleges.find(x => x.id === cId)
+          return c?.code || c?.name || cId
+        })
+        parts.push(colNames.join(', '))
+      } else if (item.uni && item.depts.length === 0 && !item.prog && item.levelsLabel) {
+        parts.push('All Colleges')
       }
-      if (g.department_id) {
-        const d = catalogue?.departments.find(x => x.id === g.department_id)
-        parts.push(d?.name || g.department_id)
+      if (item.depts.length > 0) {
+        const deptNames = item.depts.map(dId => {
+          const d = catalogue?.departments.find(x => x.id === dId)
+          return d?.name || dId
+        })
+        if (deptNames.length <= 3) {
+          parts.push(deptNames.join(', '))
+        } else {
+          parts.push(`${deptNames.slice(0, 2).join(', ')} +${deptNames.length - 2} more depts`)
+        }
       }
-      if (g.programme_id) {
-        const p = catalogue?.programmes.find(x => x.id === g.programme_id)
-        if (p && (!g.department_id || p.name !== catalogue?.departments.find(x => x.id === g.department_id)?.name)) {
+      if (item.prog) {
+        const p = catalogue?.programmes.find(x => x.id === item.prog)
+        const dName =
+          item.depts.length === 1
+            ? catalogue?.departments.find(x => x.id === item.depts[0])?.name
+            : undefined
+        if (p && (!dName || p.name !== dName)) {
           parts.push(p.name)
         }
       }
-      if (g.level) parts.push(`${g.level}L`)
+      if (item.levelsLabel) {
+        parts.push(item.levelsLabel)
+      }
       return parts.join(' · ') || 'All universities'
     })
     .join(' + ')

@@ -385,3 +385,20 @@
 .alert-setup-error{margin:0;padding:.55rem .75rem;border-radius:.6rem;background:rgba(220,38,38,.1);border:1px solid rgba(220,38,38,.3);color:#dc2626;font-size:.81rem}
 .alert-setup-test-msg{margin:0;padding:.55rem .75rem;border-radius:.6rem;background:color-mix(in srgb,var(--accent) 10%,var(--surface2));border:1px solid var(--border);color:var(--text);font-size:.82rem}
 .alert-setup-actions{display:grid;gap:.5rem;margin-top:.15rem}
+
+/* ─── MULTI-SELECT CHECKABLE AUDIENCE TARGETING MATRIX ──────────── */
+.audience-matrix-stack{display:grid;gap:.85rem;margin-top:.35rem}
+.audience-matrix-group{background:var(--bg);border:1px solid var(--border);border-radius:.78rem;padding:.78rem .9rem;display:grid;gap:.55rem}
+.audience-matrix-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;font-size:.83rem;color:var(--text)}
+.audience-quick-links{display:inline-flex;align-items:center;gap:.4rem;flex-wrap:wrap}
+.audience-mini-action{padding:.2rem .55rem;border-radius:.45rem;border:1px solid var(--border);background:var(--surface);color:var(--accent2);font-size:.74rem;font-weight:650;cursor:pointer;transition:border-color .14s,background .14s}
+.audience-mini-action:hover:not(:disabled){border-color:var(--accent);background:var(--surface2)}
+.audience-mini-action:disabled{opacity:.5;cursor:not-allowed}
+.audience-chip-grid{display:flex;flex-wrap:wrap;gap:.45rem}
+.audience-chip-grid.depts{max-height:13.5rem;overflow-y:auto;padding-right:.2rem}
+.audience-check-chip{display:inline-flex;align-items:center;gap:.45rem;min-height:2.15rem;padding:.35rem .72rem;border-radius:.6rem;border:1.5px solid var(--border);background:var(--surface);color:var(--text2);font-size:.8rem;font-weight:600;cursor:pointer;text-align:left;transition:border-color .14s,background .14s,color .14s}
+.audience-check-chip:hover{border-color:var(--accent2);color:var(--text)}
+.audience-check-chip.checked{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--surface));color:var(--text);font-weight:680}
+.audience-check-box{width:16px;height:16px;border-radius:4px;border:1.5px solid var(--border);background:var(--bg);color:#fff;font-size:.7rem;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;line-height:1}
+.audience-check-chip.checked .audience-check-box{border-color:var(--accent);background:var(--accent)}
+.audience-dept-search{width:100%;max-width:22rem;min-height:2.15rem;padding:.35rem .7rem;border-radius:.5rem;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:.81rem}

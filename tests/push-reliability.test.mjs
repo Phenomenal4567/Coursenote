@@ -280,3 +280,84 @@ test('push-prompt-schedule shows initial alert setup, snoozes for 7 days, and wa
   const eSubscribed = evaluatePushPromptEligibility(activated, true, t0 + 14 * 24 * 60 * 60 * 1000)
   assert.equal(eSubscribed.due, false)
 })
+
+test('targeting matrix compiles multi-checked colleges, departments, and levels and collapses badge labels', () => {
+  const targetingScript = ts.transpile(readFileSync('src/lib/targeting.ts', 'utf8'), {
+    module: ts.ModuleKind.CommonJS,
+    target: ts.ScriptTarget.ES2022,
+  })
+  const mod = { exports: {} }
+  runInNewContext(targetingScript, { exports: mod.exports, module: mod })
+  const {
+    buildAudiencesFromMatrix,
+    parseMatrixFromAudiences,
+    describeAudienceGroups,
+    matchesAudiences,
+  } = mod.exports
+
+  const catalogue = {
+    universities: [{ id: 'lasustech', name: 'LASUSTECH', short_name: 'LASUSTECH' }],
+    colleges: [
+      { id: 'lasustech-coet', name: 'Engineering', code: 'COET', university_id: 'lasustech' },
+      { id: 'lasustech-cobas', name: 'Basic Sciences', code: 'COBAS', university_id: 'lasustech' },
+    ],
+    departments: [
+      { id: 'lasustech-coet-eee', name: 'Electrical Engineering', college_id: 'lasustech-coet' },
+      { id: 'lasustech-coet-cpe', name: 'Computer Engineering', college_id: 'lasustech-coet' },
+    ],
+    programmes: [],
+  }
+
+  // Multi-dept + multi-level (2 depts x 2 levels = 4 groups)
+  const groups = buildAudiencesFromMatrix(
+    {
+      universityId: 'lasustech',
+      collegeIds: ['lasustech-coet'],
+      departmentIds: ['lasustech-coet-eee', 'lasustech-coet-cpe'],
+      levels: ['100', '300'],
+    },
+    catalogue
+  )
+  assert.equal(groups.length, 4)
+
+  // Round-trip parse back into matrix state
+  const parsed = parseMatrixFromAudiences(groups, catalogue)
+  assert.deepEqual([...parsed.levels], ['100', '300'])
+  assert.deepEqual([...parsed.departmentIds], ['lasustech-coet-eee', 'lasustech-coet-cpe'])
+
+  // Collapsed badge summary
+  const summary = describeAudienceGroups(groups, catalogue)
+  assert.equal(
+    summary,
+    'LASUSTECH · COET · Electrical Engineering, Computer Engineering · 100L, 300L'
+  )
+
+  // Matching rules: 100L EEE and 300L CPE match; 200L EEE does NOT match
+  assert.equal(
+    matchesAudiences(groups, {
+      university_id: 'lasustech',
+      college_id: 'lasustech-coet',
+      department_id: 'lasustech-coet-eee',
+      level: '100',
+    }),
+    true
+  )
+  assert.equal(
+    matchesAudiences(groups, {
+      university_id: 'lasustech',
+      college_id: 'lasustech-coet',
+      department_id: 'lasustech-coet-cpe',
+      level: '300',
+    }),
+    true
+  )
+  assert.equal(
+    matchesAudiences(groups, {
+      university_id: 'lasustech',
+      college_id: 'lasustech-coet',
+      department_id: 'lasustech-coet-eee',
+      level: '200',
+    }),
+    false
+  )
+})

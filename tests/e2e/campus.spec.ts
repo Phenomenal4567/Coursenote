@@ -991,7 +991,153 @@ test.describe.serial('Melnest Campus — Comprehensive E2E Verification', () => 
     await ctx.close()
   })
 
-  test('9. Production Data Integrity Check', async () => {
+  test('9. Admin Checkable Multi-Level, Multi-Department & All-Campus Audience Selector UI', async ({ browser, baseURL }) => {
+    test.setTimeout(90_000)
+    const adminCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const adminPage = await loginAdmin(adminCtx, baseURL!)
+    await adminPage.goto(`${baseURL}/admin/dashboard?tab=agenda`, { waitUntil: 'domcontentloaded' })
+
+    // Fetch catalogue IDs for 3 cohorts
+    const catRes = await adminPage.request.get(`${baseURL}/api/academics`)
+    const catJson = await catRes.json()
+    const eeeDept = catJson.departments.find(
+      (d: { id: string }) => d.id === 'lasustech-coet-electrical-and-electronics-engineering'
+    )
+    const eeeProg = catJson.programmes.find((p: { department_id: string }) => p.department_id === eeeDept.id)
+    const cpeDept = catJson.departments.find(
+      (d: { id: string }) => d.id === 'lasustech-coet-computer-engineering'
+    )
+    const cpeProg = catJson.programmes.find((p: { department_id: string }) => p.department_id === cpeDept.id)
+    const cassCol =
+      catJson.colleges.find((c: { id: string }) => c.id === 'lasustech-cass') ||
+      catJson.colleges.find((c: { id: string }) => c.id !== 'lasustech-coet')
+    const cassDept = catJson.departments.find((d: { college_id: string }) => d.college_id === cassCol.id)
+    const cassProg = catJson.programmes.find((p: { department_id: string }) => p.department_id === cassDept.id)
+
+    // 1) Admin checks 100 Level + 300 Level, COET, and EEE + Computer Engineering via checkable buttons!
+    const multiTitle = `${E2E_PREFIX} Multi-Level 100L & 300L EEE/CPE Workshop`
+    await adminPage.fill('#agenda-title', multiTitle)
+    await adminPage.fill('#agenda-message', 'Joint workshop for 100L and 300L EEE & Computer Engineering students.')
+
+    await adminPage.getByTestId('audience-level-100').click()
+    await adminPage.getByTestId('audience-level-300').click()
+    await adminPage.getByTestId('audience-college-lasustech-coet').click()
+    await adminPage.getByTestId(`audience-dept-${eeeDept.id}`).click()
+    await adminPage.getByTestId(`audience-dept-${cpeDept.id}`).click()
+
+    await expect(adminPage.getByTestId('audience-summary-text')).toContainText('4 groups')
+    await expect(adminPage.getByTestId('audience-summary-text')).toContainText('100L, 300L')
+
+    // Uncheck auto-notify so E2E never dispatches pushes to real live student subscriptions
+    const notifyCheckbox = adminPage
+      .locator('label.campus-check-row')
+      .filter({ hasText: /Automatically send push/i })
+      .locator('input[type="checkbox"]')
+    if (await notifyCheckbox.isChecked()) {
+      await notifyCheckbox.uncheck()
+    }
+
+    const [multiResp] = await Promise.all([
+      adminPage.waitForResponse(r => r.url().includes('/api/admin/agenda') && r.request().method() === 'POST'),
+      adminPage.getByRole('button', { name: /Publish to Agenda/i }).click(),
+    ])
+    expect([200, 201]).toContain(multiResp.status())
+    const multiJson = await multiResp.json()
+    const multiId = multiJson.item.id as string
+    createdAgendaIds.push(multiId)
+
+    // 2) Admin clicks "All Colleges, Depts & Levels (Everyone)" and publishes a campus-wide update
+    const allCampusTitle = `${E2E_PREFIX} All-Campus Matriculation Holiday`
+    await adminPage.fill('#agenda-title', allCampusTitle)
+    await adminPage.fill('#agenda-message', 'Applies to all colleges, departments, and levels.')
+    await adminPage.getByTestId('audience-mode-broadcast').click()
+    await expect(adminPage.getByTestId('audience-summary-text')).toContainText(
+      'All Colleges, Departments & Levels selected'
+    )
+    if (await notifyCheckbox.isChecked()) {
+      await notifyCheckbox.uncheck()
+    }
+
+    const [allResp] = await Promise.all([
+      adminPage.waitForResponse(r => r.url().includes('/api/admin/agenda') && r.request().method() === 'POST'),
+      adminPage.getByRole('button', { name: /Publish to Agenda/i }).click(),
+    ])
+    expect([200, 201]).toContain(allResp.status())
+    const allJson = await allResp.json()
+    const allId = allJson.item.id as string
+    createdAgendaIds.push(allId)
+
+    // Helper to query /api/agenda as a specific student cohort
+    async function fetchAgendaIdsForCohort(profileData: Record<string, string>): Promise<string[]> {
+      const ctx = await browser.newContext()
+      await ctx.request.put(`${baseURL}/api/academics`, {
+        headers: { 'Content-Type': 'application/json', Origin: baseURL! },
+        data: profileData,
+      })
+      const cookies = await ctx.cookies(baseURL)
+      const dev = cookies.find(c => c.name === 'campus_device')
+      if (dev) createdDeviceHashes.push(hashDeviceToken(dev.value))
+      const res = await ctx.request.get(`${baseURL}/api/agenda`)
+      const json = await res.json()
+      await ctx.close()
+      return (json.updates || []).map((u: { id: string }) => u.id)
+    }
+
+    const [eee100Ids, cpe300Ids, eee200Ids, cass100Ids] = await Promise.all([
+      fetchAgendaIdsForCohort({
+        university_id: 'lasustech',
+        college_id: 'lasustech-coet',
+        department_id: eeeDept.id,
+        programme_id: eeeProg.id,
+        level: '100',
+      }),
+      fetchAgendaIdsForCohort({
+        university_id: 'lasustech',
+        college_id: 'lasustech-coet',
+        department_id: cpeDept.id,
+        programme_id: cpeProg.id,
+        level: '300',
+      }),
+      fetchAgendaIdsForCohort({
+        university_id: 'lasustech',
+        college_id: 'lasustech-coet',
+        department_id: eeeDept.id,
+        programme_id: eeeProg.id,
+        level: '200',
+      }),
+      fetchAgendaIdsForCohort({
+        university_id: 'lasustech',
+        college_id: cassCol.id,
+        department_id: cassDept.id,
+        programme_id: cassProg.id,
+        level: '100',
+      }),
+    ])
+
+    // 100L EEE & 300L CPE see BOTH the multi-checked agenda AND the all-campus agenda
+    expect(eee100Ids).toContain(multiId)
+    expect(eee100Ids).toContain(allId)
+    expect(cpe300Ids).toContain(multiId)
+    expect(cpe300Ids).toContain(allId)
+
+    // 200L EEE (unchecked level) & 100L CASS (unchecked college) do NOT see multiId,
+    // but BOTH see allId (All Colleges, Depts & Levels)!
+    expect(eee200Ids).not.toContain(multiId)
+    expect(eee200Ids).toContain(allId)
+    expect(cass100Ids).not.toContain(multiId)
+    expect(cass100Ids).toContain(allId)
+
+    // Delete both test agendas
+    await adminPage.request.delete(`${baseURL}/api/admin/agenda?id=${multiId}`, {
+      headers: { Origin: baseURL! },
+    })
+    await adminPage.request.delete(`${baseURL}/api/admin/agenda?id=${allId}`, {
+      headers: { Origin: baseURL! },
+    })
+    await adminCtx.close()
+  })
+
+  test('10. Production Data Integrity Check', async () => {
     const [{ count: finalCourses }, { count: finalAgendas }] = await Promise.all([
       sb.from('courses').select('id', { count: 'exact', head: true }),
       sb.from('agenda_items').select('id', { count: 'exact', head: true }),
