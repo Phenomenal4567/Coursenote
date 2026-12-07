@@ -77,7 +77,10 @@ a { color: var(--accent2); }
 /* Mobile Apple iOS Liquid Glass Floating Pill Navigation (<= 54rem) */
 @media (max-width: 54rem) {
   body:has(.campus-header) {
-    padding-bottom: calc(5.65rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(6.25rem + env(safe-area-inset-bottom));
+  }
+  .site-footer {
+    display: none !important;
   }
   .campus-header-inner { min-height: 3.65rem; }
   .campus-nav-label-desktop { display: none; }

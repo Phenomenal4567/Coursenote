@@ -189,6 +189,8 @@ test.describe.serial('Melnest Campus — Comprehensive E2E Verification', () => 
     await page.goto(`${baseURL}/materials`, { waitUntil: 'domcontentloaded' })
     const nav = page.locator('.campus-nav')
     await expect(nav).toBeVisible()
+    // Footer is hidden on mobile viewports where the bottom Liquid Glass navbar is active
+    await expect(page.locator('.site-footer')).toBeHidden()
 
     // Verify floating pill styling, backdrop blur, zero horizontal overflow, and active glider capsule
     const metrics = await page.evaluate(() => {
