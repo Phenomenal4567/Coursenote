@@ -6,10 +6,22 @@ import { GetServerSideProps } from 'next'
 import { useRouter } from 'next/router'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
+import AudienceGroups from '../components/AudienceGroups'
+import { persistLocalProfile, readLocalProfile } from '../components/OnboardingWizard'
 import { useConfirm } from '../components/ConfirmDialog'
 import type { AgendaItem } from '../lib/supabase'
+import type { Audience } from '../lib/campus-api'
 import { agendaForDevice } from '../lib/agenda-publication'
-import { campusDevice } from '../lib/campus-session'
+import {
+  describeProfile,
+  LASUSTECH_SEED_CATALOGUE,
+  validSelection,
+  type AcademicCatalogue,
+  type AcademicProfile,
+} from '../lib/academics'
+import { loadAcademicCatalogue, loadStudentProfile } from '../lib/academics-server'
+import { describeAudienceGroups, matchesAudiences, normalizeAudienceGroups } from '../lib/targeting'
+import { campusFetch } from '../lib/campus-client'
 import {
   formatLagosDateTime,
   toLagosInputDateTime,
@@ -25,6 +37,8 @@ interface Props {
   totalPages: number
   error: string | null
   isAdmin: boolean
+  catalogue: AcademicCatalogue
+  initialProfile: AcademicProfile | null
 }
 
 const ITEMS_PER_PAGE = 10
@@ -36,18 +50,65 @@ export default function AgendaPage({
   totalPages,
   error: serverError,
   isAdmin,
+  catalogue,
+  initialProfile,
 }: Props) {
   const router = useRouter()
   const { confirm, confirmDialog } = useConfirm()
   const [updates, setUpdates] = useState<AgendaItem[]>(initialUpdates)
+  const [profile, setProfile] = useState<AcademicProfile | null>(initialProfile)
   useEffect(() => setUpdates(initialUpdates), [initialUpdates])
+  useEffect(() => setProfile(initialProfile), [initialProfile])
   const [search, setSearch] = useState((router.query.q as string) || '')
   const [statusFilter, setStatusFilter] = useState<'all' | 'upcoming' | 'announcements' | 'past'>('all')
   const [isRefreshing, setIsRefreshing] = useState(false)
 
+  // Keep saved academic cohort synced between localStorage, cookie, and server
+  useEffect(() => {
+    const stored = readLocalProfile()
+    if (initialProfile) {
+      if (JSON.stringify(stored) !== JSON.stringify(initialProfile)) {
+        persistLocalProfile(initialProfile)
+      }
+      return
+    }
+    let active = true
+    if (stored && validSelection(catalogue, stored)) {
+      campusFetch<{ profile: AcademicProfile }>('/api/academics', stored, 'PUT')
+        .then(res => {
+          if (!active) return
+          setProfile(res.profile)
+          void router.replace(router.asPath)
+        })
+        .catch(() => {
+          if (!active) return
+          setProfile(stored)
+        })
+    }
+    return () => {
+      active = false
+    }
+  }, [initialProfile, catalogue, router])
+
+  useEffect(() => {
+    const onProfileChange = () => {
+      const latest = readLocalProfile()
+      if (!latest || !validSelection(catalogue, latest)) return
+      setProfile(latest)
+      if (JSON.stringify(latest) !== JSON.stringify(initialProfile)) {
+        void router.replace(router.asPath)
+      }
+    }
+    window.addEventListener('campus:profile-updated', onProfileChange)
+    return () => window.removeEventListener('campus:profile-updated', onProfileChange)
+  }, [catalogue, initialProfile, router])
+
+  const profileSummary = useMemo(() => describeProfile(catalogue, profile), [catalogue, profile])
+
   // ─── ADMIN INLINE EDIT & DELETE STATE ───────────────────────────────────────
   const [editModalItem, setEditModalItem] = useState<AgendaItem | null>(null)
   const [editForm, setEditForm] = useState({ title: '', message: '', event_date: '' })
+  const [editAudiences, setEditAudiences] = useState<Audience[]>([])
   const [editSaving, setEditSaving] = useState(false)
   const [adminToast, setAdminToast] = useState<{ text: string; type: 'success' | 'error' } | null>(null)
 
@@ -63,11 +124,13 @@ export default function AgendaPage({
       message: item.message,
       event_date: toLagosInputDateTime(item.event_date),
     })
+    setEditAudiences(normalizeAudienceGroups(item.audiences) as Audience[])
   }
 
   function handleCloseEditModal() {
     setEditModalItem(null)
     setEditForm({ title: '', message: '', event_date: '' })
+    setEditAudiences([])
   }
 
   async function handleSaveEdit(e: React.FormEvent) {
@@ -75,6 +138,15 @@ export default function AgendaPage({
     if (!editModalItem) return
     if (!editForm.title.trim() || !editForm.message.trim()) {
       return showAdminToast('Title and message are required.', 'error')
+    }
+    const hasSpecificUnit = editAudiences.some(
+      g => Boolean(g.college_id || g.department_id || g.programme_id || g.level)
+    )
+    if (editAudiences.length > 0 && !hasSpecificUnit) {
+      return showAdminToast(
+        'Select at least a College, Department, or Level, or switch to Campus-Wide Broadcast.',
+        'error'
+      )
     }
 
     setEditSaving(true)
@@ -96,6 +168,7 @@ export default function AgendaPage({
           category: editModalItem.category,
           priority: editModalItem.priority,
           pinned: editModalItem.pinned,
+          audiences: editAudiences,
         }),
       })
 
@@ -140,9 +213,11 @@ export default function AgendaPage({
     }
   }
 
-  // Local client-side filter based on current tab and search query
+  // Local client-side double-lock cohort filter + tab and search query
   const filteredUpdates = useMemo(() => {
-    let list = [...updates]
+    let list = updates.filter(item =>
+      matchesAudiences(normalizeAudienceGroups(item.audiences), profile)
+    )
 
     if (search.trim()) {
       const q = search.toLowerCase().trim()
@@ -162,7 +237,7 @@ export default function AgendaPage({
     }
 
     return list
-  }, [updates, search, statusFilter])
+  }, [updates, profile, search, statusFilter])
 
   function handlePageChange(newPage: number) {
     if (newPage < 1 || newPage > totalPages) return
@@ -274,8 +349,8 @@ export default function AgendaPage({
           </h1>
 
           <p className="agenda-hero-sub">
-            Stay informed on assignment submission dates, test dates, lab schedules,
-            and faculty notices. Open to all students — no login or ad gate required.
+            Tailored assignment deadlines, test schedules, lab notices, and announcements
+            for your selected College, Department, and Level.
           </p>
 
           <div className="agenda-tz-note">
@@ -284,6 +359,56 @@ export default function AgendaPage({
               All dates &amp; times displayed in <strong>Africa/Lagos time (WAT)</strong>
             </span>
           </div>
+        </div>
+
+        {/* Active Student Cohort Isolation Banner */}
+        <div
+          className="agenda-admin-banner"
+          style={{ marginBottom: '1.1rem', gap: '.75rem', flexWrap: 'wrap' }}
+          data-testid="agenda-cohort-banner"
+        >
+          {profile ? (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '.5rem', flexWrap: 'wrap' }}>
+                <span>🎓</span>
+                <span>
+                  Showing updates for{' '}
+                  <strong>
+                    {[
+                      profileSummary.collegeCode || profileSummary.college,
+                      profileSummary.department,
+                      profileSummary.level ? `${profileSummary.level} Level` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </strong>
+                </span>
+              </div>
+              <Link
+                href="/preferences"
+                className="btn-secondary"
+                style={{ width: 'auto', padding: '.35rem .85rem', fontSize: '.78rem', textDecoration: 'none' }}
+              >
+                Change Academic Group
+              </Link>
+            </>
+          ) : (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '.5rem', flexWrap: 'wrap' }}>
+                <span>🎯</span>
+                <span>
+                  <strong>Select your College, Department &amp; Level:</strong> Department and level agendas are strictly isolated so you only see updates for your class.
+                </span>
+              </div>
+              <Link
+                href="/preferences"
+                className="onboarding-btn-primary"
+                style={{ width: 'auto', padding: '.4rem .9rem', fontSize: '.78rem', textDecoration: 'none' }}
+              >
+                Set My Academic Group →
+              </Link>
+            </>
+          )}
         </div>
 
         {/* Search & Filter Controls */}
@@ -447,6 +572,11 @@ export default function AgendaPage({
                       {update.priority === 'urgent' && <span className="dash-pill upcoming">🚨 Urgent</span>}
                       {update.priority === 'important' && <span className="dash-pill pinned">Important</span>}
                       {update.category && <span className="dash-uni-badge">{update.category}</span>}
+                      <span className="dash-uni-badge" title="Target audience">
+                        {normalizeAudienceGroups(update.audiences).length > 0
+                          ? describeAudienceGroups(normalizeAudienceGroups(update.audiences), catalogue)
+                          : 'Campus-Wide'}
+                      </span>
                       {status === 'upcoming' && (
                         <span className="agenda-badge upcoming">⏳ Upcoming</span>
                       )}
@@ -661,7 +791,7 @@ export default function AgendaPage({
                 </div>
               </div>
 
-              <div className="form-group" style={{ marginBottom: '1.25rem' }}>
+              <div className="form-group" style={{ marginBottom: '1.1rem' }}>
                 <label htmlFor="modal-edit-message">Message / Details *</label>
                 <textarea
                   id="modal-edit-message"
@@ -671,6 +801,10 @@ export default function AgendaPage({
                   rows={5}
                   maxLength={5000}
                 />
+              </div>
+
+              <div style={{ marginBottom: '1.25rem' }}>
+                <AudienceGroups value={editAudiences} onChange={setEditAudiences} strictByDefault />
               </div>
 
               <div style={{ display: 'flex', gap: '.6rem', justifyContent: 'flex-end' }}>
@@ -701,13 +835,43 @@ export default function AgendaPage({
   )
 }
 
-export const getServerSideProps: GetServerSideProps = async ({ req,res,query }) => {
+export const getServerSideProps: GetServerSideProps = async ({ req, res, query }) => {
   const isAdmin = Boolean(req.cookies.admin_token && verifyAdminToken(req.cookies.admin_token))
-  const page = Math.max(1,Math.min(10000,parseInt(String(query.page),10)||1))
+  const page = Math.max(1, Math.min(10000, parseInt(String(query.page), 10) || 1))
   try {
-    const result=await agendaForDevice(campusDevice(req,res),page,ITEMS_PER_PAGE,String(query.q||''),String(query.item||''))
-    return {props:{initialUpdates:result.updates,total:result.total,currentPage:page,totalPages:Math.max(1,result.totalPages),error:null,isAdmin}}
+    const { catalogue } = await loadAcademicCatalogue()
+    const { device, profile } = await loadStudentProfile(req, res, catalogue)
+    const result = await agendaForDevice(
+      device,
+      page,
+      ITEMS_PER_PAGE,
+      String(query.q || ''),
+      String(query.item || '')
+    )
+    return {
+      props: {
+        initialUpdates: result.updates,
+        total: result.total,
+        currentPage: page,
+        totalPages: Math.max(1, result.totalPages),
+        error: null,
+        isAdmin,
+        catalogue,
+        initialProfile: profile,
+      },
+    }
   } catch {
-    return {props:{initialUpdates:[],total:0,currentPage:page,totalPages:1,error:'Please try again shortly.',isAdmin}}
+    return {
+      props: {
+        initialUpdates: [],
+        total: 0,
+        currentPage: page,
+        totalPages: 1,
+        error: 'Please try again shortly.',
+        isAdmin,
+        catalogue: LASUSTECH_SEED_CATALOGUE,
+        initialProfile: null,
+      },
+    }
   }
 }

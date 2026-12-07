@@ -1,12 +1,12 @@
 import { campusRoute, database, expectValue } from '../../../lib/campus-api'
-import { campusDevice } from '../../../lib/campus-session'
+import { resolveStudentDevice } from '../../../lib/academics-server'
 import { pushChannel } from '../../../lib/push-notifications'
 import { supabaseAdmin } from '../../../lib/supabase'
 
 const MISSING_CODES = new Set(['PGRST202', 'PGRST205', '42883', '42P01'])
 
 export default campusRoute(['GET', 'POST'], async (req, res) => {
-  const args = { p_device: campusDevice(req, res), p_channel: pushChannel() }
+  const args = { p_device: await resolveStudentDevice(req, res), p_channel: pushChannel() }
   const sb = supabaseAdmin()
 
   if (req.method === 'POST') {

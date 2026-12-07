@@ -104,7 +104,7 @@ export default function NotificationCentre() {
   const { confirm, confirmDialog } = useConfirm()
 
   const [form, setForm] = useState(defaults)
-  const [audiences, setAudiences] = useState<Audience[]>([])
+  const [audiences, setAudiences] = useState<Audience[]>([{ university_id: 'lasustech' }])
   const [preview, setPreview] = useState(false)
   const [estimatedSubs, setEstimatedSubs] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
@@ -127,15 +127,29 @@ export default function NotificationCentre() {
     request.current = ''
   }
 
+  const hasSpecificAudienceUnit = audiences.some(
+    g => Boolean(g.college_id || g.department_id || g.programme_id || g.level)
+  )
+
   const audienceSummary = form.device_id
     ? `Single anonymous device (${form.device_id.slice(0, 10)}…)`
     : audiences.length
-    ? describeAudienceGroups(audiences, catalogue || undefined)
-    : 'All students (University-wide broadcast)'
+    ? hasSpecificAudienceUnit
+      ? describeAudienceGroups(audiences, catalogue || undefined)
+      : 'Select a College, Department, or Level below'
+    : 'All students (Campus-wide broadcast)'
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     setFeedback(null)
+
+    if (!form.device_id && audiences.length > 0 && !hasSpecificAudienceUnit) {
+      setFeedback({
+        text: 'Select at least a College, Department, or Level to isolate this notification, or switch to "Campus-Wide Broadcast (Everyone)".',
+        kind: 'err',
+      })
+      return
+    }
 
     if (!preview) {
       setBusy(true)
@@ -179,7 +193,7 @@ export default function NotificationCentre() {
         kind: 'ok',
       })
       setForm(defaults)
-      setAudiences([])
+      setAudiences([{ university_id: 'lasustech' }])
       setPreview(false)
       setEstimatedSubs(null)
       request.current = ''
@@ -544,6 +558,7 @@ export default function NotificationCentre() {
 
                 <AudienceGroups
                   value={audiences}
+                  strictByDefault
                   onChange={a => {
                     setAudiences(a)
                     setPreview(false)

@@ -1,5 +1,9 @@
 import { slugifyAcademicKey } from '../../../lib/academics'
-import { isMissingRelationError, loadAcademicCatalogue } from '../../../lib/academics-server'
+import {
+  invalidateAcademicCatalogueCache,
+  isMissingRelationError,
+  loadAcademicCatalogue,
+} from '../../../lib/academics-server'
 import { RequestError, campusRoute, database, expectValue, field } from '../../../lib/campus-api'
 import { normalizeAudienceGroups } from '../../../lib/targeting'
 import { supabaseAdmin } from '../../../lib/supabase'
@@ -75,6 +79,7 @@ export default campusRoute(
       return res.json({ ...catalogue, source, profileCount })
     }
 
+    invalidateAcademicCatalogueCache()
     const body = req.body || {}
     const entity = String(body.entity || '')
 

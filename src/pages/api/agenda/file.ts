@@ -1,5 +1,5 @@
 import { campusRoute, database, expectValue } from '../../../lib/campus-api'
-import { campusDevice } from '../../../lib/campus-session'
+import { resolveStudentDevice } from '../../../lib/academics-server'
 import { agendaForDevice, fileMimes } from '../../../lib/agenda-publication'
 import { enforceStudentFeature } from '../../../lib/platform-settings'
 import { supabaseAdmin } from '../../../lib/supabase'
@@ -8,7 +8,8 @@ export default campusRoute(['GET'], async (req, res) => {
   if (!(await enforceStudentFeature(res, 'agenda'))) return
   const item = String(req.query.item || '')
   expectValue(item, 'Choose an agenda attachment.')
-  const { updates } = await agendaForDevice(campusDevice(req, res), 1, 1, '', item)
+  const device = await resolveStudentDevice(req, res)
+  const { updates } = await agendaForDevice(device, 1, 1, '', item)
   const index = Number(req.query.index)
   expectValue(Number.isSafeInteger(index) && index >= 0, 'Invalid attachment.')
   const file = updates[0]?.attachments?.[index]

@@ -7,7 +7,9 @@ import { useConfirm } from '../../components/ConfirmDialog'
 import AudienceGroups from '../../components/AudienceGroups'
 import { supabaseAdmin, Course, AgendaItem } from '../../lib/supabase'
 import type { Audience } from '../../lib/campus-api'
-import { normalizeAudienceGroups } from '../../lib/targeting'
+import { describeAudienceGroups, normalizeAudienceGroups } from '../../lib/targeting'
+import { useCampus } from '../../lib/campus-client'
+import type { AcademicCatalogue } from '../../lib/academics'
 import { verifyAdminToken } from '../../lib/auth'
 import {
   formatLagosDateTime,
@@ -32,6 +34,7 @@ export default function AdminDashboard({
 }: Props) {
   const router = useRouter()
   const { confirm, confirmDialog } = useConfirm()
+  const { data: catalogue } = useCampus<AcademicCatalogue>('/api/academics')
   const [activeTab, setActiveTab] = useState<'courses' | 'agenda' | 'alert'>('courses')
   const [alertDraft, setAlertDraft] = useState(homepageAlert)
   const [savingAlert, setSavingAlert] = useState(false)
@@ -87,7 +90,7 @@ export default function AdminDashboard({
     pinned: false,
     notify: true,
   })
-  const [agendaAudiences, setAgendaAudiences] = useState<Audience[]>([])
+  const [agendaAudiences, setAgendaAudiences] = useState<Audience[]>([{ university_id: 'lasustech' }])
   const [agendaAttachments, setAgendaAttachments] = useState<{ name: string; path?: string; url?: string }[]>([])
   const [linkDraft, setLinkDraft] = useState({ name: '', url: '' })
 
@@ -358,6 +361,15 @@ export default function AdminDashboard({
     if (!agendaForm.message.trim()) {
       return showMsg('Message is required for agenda update.', 'error')
     }
+    if (
+      agendaAudiences.length > 0 &&
+      !agendaAudiences.some(g => Boolean(g.college_id || g.department_id || g.programme_id || g.level))
+    ) {
+      return showMsg(
+        'Select at least a College, Department, or Level so other colleges/levels do not see this agenda — or switch Audience Targeting to Campus-Wide Broadcast.',
+        'error'
+      )
+    }
 
     setAgendaSaving(true)
 
@@ -460,7 +472,7 @@ export default function AdminDashboard({
       pinned: false,
       notify: true,
     })
-    setAgendaAudiences([])
+    setAgendaAudiences([{ university_id: 'lasustech' }])
     setAgendaAttachments([])
     setLinkDraft({ name: '', url: '' })
   }
@@ -1137,7 +1149,7 @@ export default function AdminDashboard({
                   </div>
 
                   <div className="form-group full">
-                    <AudienceGroups value={agendaAudiences} onChange={setAgendaAudiences} />
+                    <AudienceGroups value={agendaAudiences} onChange={setAgendaAudiences} strictByDefault />
                   </div>
 
                   {/* Attachments & External Links */}
@@ -1282,8 +1294,15 @@ export default function AdminDashboard({
                       return (
                         <tr key={item.id}>
                           <td>
-                            <div style={{ fontWeight: 600, color: 'var(--text)', marginBottom: '.25rem' }}>
-                              {item.title}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '.45rem', flexWrap: 'wrap', marginBottom: '.25rem' }}>
+                              <span style={{ fontWeight: 600, color: 'var(--text)' }}>
+                                {item.title}
+                              </span>
+                              <span className="dash-uni-badge">
+                                {(item.audiences as Audience[] | undefined)?.length
+                                  ? describeAudienceGroups(item.audiences as Audience[], catalogue)
+                                  : 'Campus-Wide'}
+                              </span>
                             </div>
                             <div
                               style={{

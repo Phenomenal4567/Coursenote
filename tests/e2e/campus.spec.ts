@@ -100,6 +100,7 @@ test.describe.serial('Melnest Campus — Comprehensive E2E Verification', () => 
     await sb.from('campus_requests').delete().ilike('subject', `${E2E_PREFIX}%`)
 
     if (createdDeviceHashes.length) {
+      await sb.from('campus_notices').delete().in('device_id', createdDeviceHashes)
       await sb.from('campus_push_subscriptions').delete().in('device_id', createdDeviceHashes)
       await sb.from('campus_profiles').delete().in('id', createdDeviceHashes)
     }
@@ -318,7 +319,8 @@ test.describe.serial('Melnest Campus — Comprehensive E2E Verification', () => 
     await context.close()
   })
 
-  test('4. Agenda CRUD + Attachment Upload + Audience Targeting + Auto-Notification Trigger', async ({ browser, baseURL }) => {
+  test('4. Agenda CRUD + Attachment Upload + Strict 4-Cohort Isolation (College, Department & Level) + Auto-Notification Trigger', async ({ browser, baseURL }) => {
+    test.setTimeout(120_000)
     const adminCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
     const adminPage = await loginAdmin(adminCtx, baseURL!)
 
@@ -332,16 +334,25 @@ test.describe.serial('Melnest Campus — Comprehensive E2E Verification', () => 
     expect(uploaded.path).toBeTruthy()
     createdStoragePaths.push(uploaded.path)
 
-    // Publish targeted COET 200L agenda update with notify: true
+    const targetedTitle = `${E2E_PREFIX} EEE 200L Circuit Theory Practical`
+
+    // Publish targeted COET · Electrical and Electronics Engineering · 200L agenda update
     const createRes = await adminPage.request.post(`${baseURL}/api/admin/agenda`, {
       headers: { 'Content-Type': 'application/json', Origin: baseURL! },
       data: {
-        title: `${E2E_PREFIX} COET 200L Lab Submission`,
-        message: 'Submit lab report before Friday 4:00 PM WAT.',
+        title: targetedTitle,
+        message: 'Submit EEE 200L lab report before Friday 4:00 PM WAT.',
         category: 'Assignment reminder',
         priority: 'important',
         publication_state: 'published',
-        audiences: [{ university_id: 'lasustech', college_id: 'lasustech-coet', level: '200' }],
+        audiences: [
+          {
+            university_id: 'lasustech',
+            college_id: 'lasustech-coet',
+            department_id: 'lasustech-coet-electrical-and-electronics-engineering',
+            level: '200',
+          },
+        ],
         attachments: [{ name: uploaded.name, path: uploaded.path }],
         notify: true,
       },
@@ -360,70 +371,104 @@ test.describe.serial('Melnest Campus — Comprehensive E2E Verification', () => 
     expect(autoNotice).toBeTruthy()
     if (autoNotice?.id) createdNoticeIds.push(autoNotice.id)
 
-    // Fetch live catalogue IDs so programme_id is 100% exact
+    // Fetch live catalogue IDs
     const catRes = await adminPage.request.get(`${baseURL}/api/academics`)
     const catJson = await catRes.json()
-    const coetDept = catJson.departments.find((d: { id: string }) => d.id === 'lasustech-coet-computer-engineering')
-    const coetProg = catJson.programmes.find((p: { department_id: string }) => p.department_id === coetDept.id)
+    const eeeDept = catJson.departments.find(
+      (d: { id: string }) => d.id === 'lasustech-coet-electrical-and-electronics-engineering'
+    )
+    const eeeProg = catJson.programmes.find((p: { department_id: string }) => p.department_id === eeeDept.id)
+    const mechDept = catJson.departments.find(
+      (d: { college_id: string; id: string }) =>
+        d.college_id === 'lasustech-coet' && d.id !== eeeDept.id
+    )
+    const mechProg = catJson.programmes.find((p: { department_id: string }) => p.department_id === mechDept.id)
+    const cassCol = catJson.colleges.find((c: { id: string }) => c.id === 'lasustech-cass') ||
+      catJson.colleges.find((c: { id: string }) => c.id !== 'lasustech-coet')
+    const cassDept = catJson.departments.find((d: { college_id: string }) => d.college_id === cassCol.id)
+    const cassProg = catJson.programmes.find((p: { department_id: string }) => p.department_id === cassDept.id)
 
-    // Matching COET 200L student saves profile via PUT /api/academics, sees the agenda item AND accesses the attachment
-    const coetCtx = await browser.newContext()
-    const coetPage = await coetCtx.newPage()
-    await coetPage.goto(`${baseURL}/materials`, { waitUntil: 'domcontentloaded' })
-    const saveCoetProf = await coetPage.request.put(`${baseURL}/api/academics`, {
-      headers: { 'Content-Type': 'application/json', Origin: baseURL! },
-      data: {
+    async function setupCohortContext(profileData: Record<string, string>) {
+      const ctx = await browser.newContext()
+      const saveRes = await ctx.request.put(`${baseURL}/api/academics`, {
+        headers: { 'Content-Type': 'application/json', Origin: baseURL! },
+        data: profileData,
+      })
+      expect(saveRes.status()).toBe(200)
+      const cookies = await ctx.cookies(baseURL)
+      const dev = cookies.find(c => c.name === 'campus_device')
+      if (dev) createdDeviceHashes.push(hashDeviceToken(dev.value))
+      const p = await ctx.newPage()
+      return { ctx, page: p }
+    }
+
+    const [eee200, eee100, mech200, cass100] = await Promise.all([
+      setupCohortContext({
         university_id: 'lasustech',
         college_id: 'lasustech-coet',
-        department_id: coetDept.id,
-        programme_id: coetProg.id,
+        department_id: eeeDept.id,
+        programme_id: eeeProg.id,
         level: '200',
-      },
-    })
-    expect(saveCoetProf.status()).toBe(200)
-    const coetCookies = await coetCtx.cookies()
-    const coetDev = coetCookies.find(c => c.name === 'campus_device')
-    if (coetDev) createdDeviceHashes.push(hashDeviceToken(coetDev.value))
+      }),
+      setupCohortContext({
+        university_id: 'lasustech',
+        college_id: 'lasustech-coet',
+        department_id: eeeDept.id,
+        programme_id: eeeProg.id,
+        level: '100',
+      }),
+      setupCohortContext({
+        university_id: 'lasustech',
+        college_id: 'lasustech-coet',
+        department_id: mechDept.id,
+        programme_id: mechProg.id,
+        level: '200',
+      }),
+      setupCohortContext({
+        university_id: 'lasustech',
+        college_id: cassCol.id,
+        department_id: cassDept.id,
+        programme_id: cassProg.id,
+        level: '100',
+      }),
+    ])
 
-    await coetPage.goto(`${baseURL}/agenda`, { waitUntil: 'domcontentloaded' })
-    await expect(coetPage.locator(`#agenda-${agendaId}`)).toBeVisible()
-    const fileRes = await coetPage.request.get(`${baseURL}/api/agenda/file?item=${agendaId}&index=0&preview=1`, {
+    // 1) Cohort A: COET · Electrical & Electronics Engineering · 200L -> SEES agenda on /agenda & / + attachment
+    await eee200.page.goto(`${baseURL}/agenda`, { waitUntil: 'domcontentloaded' })
+    await expect(eee200.page.getByTestId('agenda-cohort-banner')).toContainText('200 Level')
+    await expect(eee200.page.locator(`#agenda-${agendaId}`)).toBeVisible()
+    await eee200.page.goto(`${baseURL}/`, { waitUntil: 'domcontentloaded' })
+    await expect(eee200.page.locator('main')).toContainText(targetedTitle)
+    const fileOk = await eee200.page.request.get(`${baseURL}/api/agenda/file?item=${agendaId}&index=0&preview=1`, {
       maxRedirects: 0,
     })
-    expect([200, 302, 307]).toContain(fileRes.status())
+    expect([200, 302, 307]).toContain(fileOk.status())
 
-    // Non-matching non-COET 100L student does NOT see the COET 200L agenda item
-    const otherCol = catJson.colleges.find((c: { id: string }) => c.id !== 'lasustech-coet')
-    const otherDept = catJson.departments.find((d: { college_id: string }) => d.college_id === otherCol.id)
-    const otherProg = catJson.programmes.find((p: { department_id: string }) => p.department_id === otherDept.id)
+    // 2) Cohort B: COET · Electrical & Electronics Engineering · 100L (same dept, 100L) -> BLOCKED from 200L agenda
+    await eee100.page.goto(`${baseURL}/agenda`, { waitUntil: 'domcontentloaded' })
+    await expect(eee100.page.locator(`#agenda-${agendaId}`)).toHaveCount(0)
+    await eee100.page.goto(`${baseURL}/`, { waitUntil: 'domcontentloaded' })
+    await expect(eee100.page.locator('main')).not.toContainText(targetedTitle)
+    const fileBlocked100 = await eee100.page.request.get(`${baseURL}/api/agenda/file?item=${agendaId}&index=0&preview=1`)
+    expect(fileBlocked100.status()).toBe(404)
 
-    const cbasCtx = await browser.newContext()
-    const cbasPage = await cbasCtx.newPage()
-    await cbasPage.goto(`${baseURL}/materials`, { waitUntil: 'domcontentloaded' })
-    const saveOtherProf = await cbasPage.request.put(`${baseURL}/api/academics`, {
-      headers: { 'Content-Type': 'application/json', Origin: baseURL! },
-      data: {
-        university_id: 'lasustech',
-        college_id: otherCol.id,
-        department_id: otherDept.id,
-        programme_id: otherProg.id,
-        level: '100',
-      },
-    })
-    expect(saveOtherProf.status()).toBe(200)
-    const cbasCookies = await cbasCtx.cookies()
-    const cbasDev = cbasCookies.find(c => c.name === 'campus_device')
-    if (cbasDev) createdDeviceHashes.push(hashDeviceToken(cbasDev.value))
+    // 3) Cohort C: COET · Other Engineering Dept · 200L (same college & 200L, different dept) -> BLOCKED from EEE agenda
+    await mech200.page.goto(`${baseURL}/agenda`, { waitUntil: 'domcontentloaded' })
+    await expect(mech200.page.locator(`#agenda-${agendaId}`)).toHaveCount(0)
+    const fileBlockedMech = await mech200.page.request.get(`${baseURL}/api/agenda/file?item=${agendaId}&index=0&preview=1`)
+    expect(fileBlockedMech.status()).toBe(404)
 
-    await cbasPage.goto(`${baseURL}/agenda`, { waitUntil: 'domcontentloaded' })
-    await expect(cbasPage.locator(`#agenda-${agendaId}`)).toHaveCount(0)
+    // 4) Cohort D: CASS · 100L (different college) -> BLOCKED from ALL Engineering agendas
+    await cass100.page.goto(`${baseURL}/agenda`, { waitUntil: 'domcontentloaded' })
+    await expect(cass100.page.locator(`#agenda-${agendaId}`)).toHaveCount(0)
+    await expect(cass100.page.locator('.agenda-card')).toHaveCount(0)
 
     // Admin edits the agenda item, verifies update, and deletes it
     const editRes = await adminPage.request.post(`${baseURL}/api/admin/agenda`, {
       headers: { 'Content-Type': 'application/json', Origin: baseURL! },
       data: {
         id: agendaId,
-        title: `${E2E_PREFIX} COET 200L Lab Submission (Updated)`,
+        title: `${targetedTitle} (Updated)`,
         message: 'Updated venue: Engineering Block B.',
         notify: false,
       },
@@ -435,8 +480,10 @@ test.describe.serial('Melnest Campus — Comprehensive E2E Verification', () => 
     })
     expect(delRes.status()).toBe(200)
 
-    await coetCtx.close()
-    await cbasCtx.close()
+    await eee200.ctx.close()
+    await eee100.ctx.close()
+    await mech200.ctx.close()
+    await cass100.ctx.close()
     await adminCtx.close()
   })
 

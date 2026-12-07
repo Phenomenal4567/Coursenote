@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
+import { useRouter } from 'next/router'
 import { GetServerSideProps } from 'next'
 
 import Navbar from '../components/Navbar'
@@ -26,7 +27,7 @@ import {
 } from '../lib/academics'
 import { loadAcademicCatalogue, loadStudentProfile } from '../lib/academics-server'
 import { agendaForDevice } from '../lib/agenda-publication'
-import { describeAudienceGroups, matchesCourseMaterial, normalizeAudienceGroups } from '../lib/targeting'
+import { describeAudienceGroups, matchesAudiences, matchesCourseMaterial, normalizeAudienceGroups } from '../lib/targeting'
 import { campusFetch } from '../lib/campus-client'
 import {
   fetchServerBookmarks,
@@ -52,6 +53,7 @@ export default function Home({
   catalogue,
   initialProfile,
 }: Props) {
+  const router = useRouter()
   const [courses] = useState<Course[]>(initialCourses)
   const [profile, setProfile] = useState<AcademicProfile | null>(initialProfile)
   const [skippedOnboarding, setSkippedOnboarding] = useState(false)
@@ -89,6 +91,7 @@ export default function Home({
           if (!active) return
           setProfile(res.profile)
           setMaterialScope('group')
+          void router.replace(router.asPath)
         })
         .catch(() => {
           if (!active) return
@@ -99,7 +102,7 @@ export default function Home({
     return () => {
       active = false
     }
-  }, [initialProfile, catalogue])
+  }, [initialProfile, catalogue, router])
 
   const [unreadHelp, setUnreadHelp] = useState(0)
   const [activePolls, setActivePolls] = useState<Array<{ id: string; question: string; closes: string | null }>>([])
@@ -165,6 +168,14 @@ export default function Home({
   }
 
   const profileSummary = useMemo(() => describeProfile(catalogue, profile), [catalogue, profile])
+
+  const scopedAgenda = useMemo(
+    () =>
+      initialAgenda.filter(item =>
+        matchesAudiences(normalizeAudienceGroups(item.audiences), profile)
+      ),
+    [initialAgenda, profile]
+  )
 
   const myGroupMaterials = useMemo(() => {
     if (!profile) return []
@@ -239,6 +250,7 @@ export default function Home({
     setSkippedOnboarding(false)
     setMaterialScope('group')
     showToast('Academic preferences saved! Welcome to MELNEST Campus.')
+    void router.replace(router.asPath)
   }
 
   const showOnboarding = !profile && !skippedOnboarding
@@ -283,7 +295,7 @@ export default function Home({
               </Link>
               <Link href="/agenda" className="dash-quick-item">
                 <strong>Agenda</strong>
-                <span>{initialAgenda.length} updates</span>
+                <span>{scopedAgenda.length} updates</span>
               </Link>
               <Link href="/voice" className="dash-quick-item">
                 <strong>Student Voice</strong>
@@ -351,7 +363,7 @@ export default function Home({
             )}
 
             {/* Pinned Notice & Upcoming Agendas / Announcements */}
-            <AnnouncementsSection pinnedAlert={alertMessage} agendaItems={initialAgenda} />
+            <AnnouncementsSection pinnedAlert={alertMessage} agendaItems={scopedAgenda} catalogue={catalogue} />
 
             {/* Recently Uploaded Course Materials */}
             <section className="dash-section" aria-labelledby="dash-recent-materials">

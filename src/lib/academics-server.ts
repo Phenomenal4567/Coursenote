@@ -13,6 +13,18 @@ import { supabaseAdmin } from './supabase'
 
 const MISSING_TABLE_CODES = new Set(['PGRST205', '42P01'])
 
+type CachedCatalogueEntry = {
+  expiresAt: number
+  value: { catalogue: AcademicCatalogue; source: 'database' | 'seed-fallback' }
+}
+
+const catalogueCache = new Map<'active' | 'all', CachedCatalogueEntry>()
+const CATALOGUE_CACHE_TTL_MS = 60_000
+
+export function invalidateAcademicCatalogueCache() {
+  catalogueCache.clear()
+}
+
 export function isMissingRelationError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false
   const code = (err as { code?: string }).code
@@ -22,6 +34,11 @@ export function isMissingRelationError(err: unknown): boolean {
 export async function loadAcademicCatalogue(options?: {
   includeInactiveUniversities?: boolean
 }): Promise<{ catalogue: AcademicCatalogue; source: 'database' | 'seed-fallback' }> {
+  const cacheKey = options?.includeInactiveUniversities ? 'all' : 'active'
+  const cached = catalogueCache.get(cacheKey)
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value
+  }
   const db = supabaseAdmin()
   const uniCheck = await db.from('campus_universities').select('*').order('name')
   if (uniCheck.error) {
@@ -103,7 +120,12 @@ export async function loadAcademicCatalogue(options?: {
         })),
   }
 
-  return { catalogue, source: 'database' }
+  const result = { catalogue, source: 'database' as const }
+  catalogueCache.set(cacheKey, {
+    expiresAt: Date.now() + CATALOGUE_CACHE_TTL_MS,
+    value: result,
+  })
+  return result
 }
 
 export async function loadStudentProfile(
@@ -143,6 +165,33 @@ export async function loadStudentProfile(
   }
 
   return { device, profile: null }
+}
+
+/**
+ * Resolves the anonymous device hash and seamlessly restores its `campus_profiles` row
+ * if a valid signed `campus_pref` cookie survived a device-row reset or cookie rotation.
+ */
+export async function resolveStudentDevice(
+  req: { cookies: Partial<Record<string, string>> },
+  res: ServerResponse
+): Promise<string> {
+  const device = campusDevice(req, res)
+  const cookieProfile = readProfileCookie(req)
+  if (!cookieProfile) return device
+
+  const db = supabaseAdmin()
+  const existing = await db.from('campus_profiles').select('id').eq('id', device).maybeSingle()
+  if (!existing.error && !existing.data) {
+    const { catalogue } = await loadAcademicCatalogue()
+    if (validSelection(catalogue, cookieProfile)) {
+      await db.from('campus_profiles').upsert({
+        id: device,
+        ...cookieProfile,
+        updated_at: new Date().toISOString(),
+      })
+    }
+  }
+  return device
 }
 
 export async function saveStudentProfile(

@@ -15,25 +15,74 @@ type Catalog = {
 export default function AudienceGroups({
   value,
   onChange,
+  strictByDefault = false,
 }: {
   value: Audience[]
   onChange: (next: Audience[]) => void
+  strictByDefault?: boolean
 }) {
   const { data, error } = useCampus<Catalog>('/api/academics')
   const [message, setMessage] = useState('')
+
+  const isBroadcast = value.length === 0
+  const hasSpecificUnit = value.some(
+    g => Boolean(g.college_id || g.department_id || g.programme_id || g.level)
+  )
 
   function replace(i: number, group: Audience) {
     const cleaned = Object.fromEntries(Object.entries(group).filter(([, v]) => Boolean(v))) as Audience
     onChange(value.map((item, n) => (n === i ? cleaned : item)))
   }
 
+  function switchToTargeted() {
+    const defaultUni = data?.universities?.[0]?.id || 'lasustech'
+    if (value.length === 0) {
+      onChange([{ university_id: defaultUni }])
+    }
+  }
+
+  function switchToBroadcast() {
+    onChange([])
+  }
+
   return (
     <fieldset className="audience-fieldset">
       <legend>Audience Targeting</legend>
+
+      <div className="campus-actions" role="group" aria-label="Targeting mode" style={{ marginBottom: '.25rem' }}>
+        <button
+          type="button"
+          className={`ads-preset-btn${!isBroadcast ? ' active' : ''}`}
+          onClick={switchToTargeted}
+        >
+          Specific College / Dept / Level
+        </button>
+        <button
+          type="button"
+          className={`ads-preset-btn${isBroadcast ? ' active' : ''}`}
+          onClick={switchToBroadcast}
+        >
+          Campus-Wide Broadcast (Everyone)
+        </button>
+      </div>
+
       <p className="audience-summary-text">
-        {value.length
-          ? `Targeted to: ${describeAudienceGroups(value, data as any)}`
-          : 'All universities (visible platform-wide to everyone).'}
+        {!isBroadcast ? (
+          hasSpecificUnit ? (
+            <>
+              <strong>Strict isolation active:</strong> Visible ONLY to{' '}
+              <strong>{describeAudienceGroups(value, data as any)}</strong>. Other colleges, departments, and levels will NOT see this.
+            </>
+          ) : strictByDefault ? (
+            <span style={{ color: 'var(--warning)', fontWeight: 600 }}>
+              Select at least a College, Department, or Level below so this update is isolated to the right students (or switch to Campus-Wide Broadcast above).
+            </span>
+          ) : (
+            `Targeted to: ${describeAudienceGroups(value, data as any)}`
+          )
+        ) : (
+          'Campus-Wide Broadcast: Visible to all colleges, departments, and levels across the platform.'
+        )}
       </p>
       {error && <p role="alert">{error}</p>}
 
@@ -159,32 +208,24 @@ export default function AudienceGroups({
         )
       })}
 
-      <div className="campus-actions" style={{ marginTop: '.5rem' }}>
-        <button
-          type="button"
-          className="onboarding-btn-secondary"
-          disabled={!data || value.length >= 12}
-          onClick={() => {
-            if (!data?.universities.length) {
-              setMessage('Add a university in Academic Structure first.')
-              return
-            }
-            onChange([...value, { university_id: data.universities[0].id }])
-          }}
-        >
-          + Add academic group
-        </button>
-
-        {value.length > 0 && (
+      {!isBroadcast && (
+        <div className="campus-actions" style={{ marginTop: '.5rem' }}>
           <button
             type="button"
             className="onboarding-btn-secondary"
-            onClick={() => onChange([])}
+            disabled={!data || value.length >= 12}
+            onClick={() => {
+              if (!data?.universities.length) {
+                setMessage('Add a university in Academic Structure first.')
+                return
+              }
+              onChange([...value, { university_id: data.universities[0].id }])
+            }}
           >
-            Target all universities
+            + Add another academic group
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {message && <p role="status" style={{ fontSize: '.8rem', marginTop: '.4rem' }}>{message}</p>}
     </fieldset>

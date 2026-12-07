@@ -1,13 +1,16 @@
 import Link from 'next/link'
 import type { AgendaItem } from '../../lib/supabase'
+import type { AcademicCatalogue } from '../../lib/academics'
 import { formatLagosDateTime, getEventStatus } from '../../lib/agenda'
+import { describeAudienceGroups, normalizeAudienceGroups } from '../../lib/targeting'
 
 interface Props {
   pinnedAlert: string | null
   agendaItems: AgendaItem[]
+  catalogue?: AcademicCatalogue
 }
 
-export default function AnnouncementsSection({ pinnedAlert, agendaItems }: Props) {
+export default function AnnouncementsSection({ pinnedAlert, agendaItems, catalogue }: Props) {
   const pinned = agendaItems.filter(item => item.pinned)
   const upcoming = agendaItems
     .filter(item => !item.pinned && getEventStatus(item.event_date) === 'upcoming')
@@ -36,7 +39,7 @@ export default function AnnouncementsSection({ pinnedAlert, agendaItems }: Props
 
       {feed.length === 0 ? (
         <div className="dash-empty-box">
-          <p>No upcoming agendas or announcements right now.</p>
+          <p>No upcoming agendas or announcements for your academic group right now.</p>
           <Link href="/agenda" className="dash-see-all">
             Open Campus Agenda →
           </Link>
@@ -45,6 +48,9 @@ export default function AnnouncementsSection({ pinnedAlert, agendaItems }: Props
         <div className="dash-agenda-list">
           {feed.map(item => {
             const status = getEventStatus(item.event_date)
+            const groups = normalizeAudienceGroups(item.audiences)
+            const cohortLabel =
+              groups.length > 0 ? describeAudienceGroups(groups, catalogue) : 'Campus-Wide'
             return (
               <Link href={`/agenda?item=${item.id}`} key={item.id} className="dash-agenda-item">
                 <div className="dash-agenda-top">
@@ -57,6 +63,7 @@ export default function AnnouncementsSection({ pinnedAlert, agendaItems }: Props
                   {item.message.length > 130 ? `${item.message.slice(0, 127)}…` : item.message}
                 </p>
                 <span className="dash-agenda-meta">
+                  {cohortLabel} ·{' '}
                   {item.event_date
                     ? `Due ${formatLagosDateTime(item.event_date, false)}`
                     : `Posted ${formatLagosDateTime(item.publish_at || item.created_at, false)}`}
