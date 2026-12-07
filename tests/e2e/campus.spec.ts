@@ -867,7 +867,131 @@ test.describe.serial('Melnest Campus — Comprehensive E2E Verification', () => 
     await adminCtx.close()
   })
 
-  test('8. Production Data Integrity Check', async () => {
+  test('8. Notification Alert Setup Modal, 7-Day Snooze, 7-Day Overdue Reminder & One-Tap Activation', async ({ browser, baseURL }) => {
+    const ecdh = crypto.createECDH('prime256v1')
+    const p256dh = ecdh.generateKeys().toString('base64url')
+    const auth = crypto.randomBytes(16).toString('base64url')
+    const testEndpoint = `https://fcm.googleapis.com/fcm/send/e2e-alert-setup-${crypto.randomUUID()}`
+
+    const ctx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      permissions: ['notifications'],
+    })
+    await ctx.grantPermissions(['notifications'], { origin: baseURL! })
+
+    // Shim PushManager.prototype.subscribe in headless Chromium so real click-to-subscribe works end-to-end
+    await ctx.addInitScript(
+      ({ endpoint, p256dhKey, authKey }) => {
+        let activeSub: Record<string, unknown> | null = null
+        if (typeof PushManager !== 'undefined') {
+          PushManager.prototype.getSubscription = async function () {
+            return activeSub as unknown as PushSubscription | null
+          }
+          PushManager.prototype.subscribe = async function (opts?: PushSubscriptionOptionsInit) {
+            const subObj = {
+              endpoint,
+              expirationTime: null,
+              options: {
+                userVisibleOnly: true,
+                applicationServerKey: opts?.applicationServerKey || null,
+              },
+              toJSON: () => ({
+                endpoint,
+                expirationTime: null,
+                keys: { p256dh: p256dhKey, auth: authKey },
+              }),
+              unsubscribe: async () => {
+                activeSub = null
+                return true
+              },
+            }
+            activeSub = subObj
+            return subObj as unknown as PushSubscription
+          }
+        }
+      },
+      { endpoint: testEndpoint, p256dhKey: p256dh, authKey: auth }
+    )
+
+    // Save an academic profile (200L EEE) so onboarding is complete and Alert Setup triggers
+    const catRes = await ctx.request.get(`${baseURL}/api/academics`)
+    const catJson = await catRes.json()
+    const eeeDept = catJson.departments.find(
+      (d: { id: string }) => d.id === 'lasustech-coet-electrical-and-electronics-engineering'
+    )
+    const eeeProg = catJson.programmes.find((p: { department_id: string }) => p.department_id === eeeDept.id)
+
+    const saveProf = await ctx.request.put(`${baseURL}/api/academics`, {
+      headers: { 'Content-Type': 'application/json', Origin: baseURL! },
+      data: {
+        university_id: 'lasustech',
+        college_id: 'lasustech-coet',
+        department_id: eeeDept.id,
+        programme_id: eeeProg.id,
+        level: '200',
+      },
+    })
+    expect(saveProf.status()).toBe(200)
+    const cookies = await ctx.cookies(baseURL)
+    const dev = cookies.find(c => c.name === 'campus_device')
+    if (dev) createdDeviceHashes.push(hashDeviceToken(dev.value))
+
+    const page = await ctx.newPage()
+    await page.goto(`${baseURL}/agenda`, { waitUntil: 'domcontentloaded' })
+
+    // 1) Initial Alert Setup Modal appears automatically
+    const modal = page.getByTestId('push-alert-setup-modal')
+    await expect(modal).toBeVisible({ timeout: 10_000 })
+    await expect(modal).toHaveAttribute('data-prompt-kind', 'initial-setup')
+    await expect(modal).toContainText('Enable Class & Deadline Notifications')
+
+    // 2) Student clicks "Remind me in 7 days" -> modal & inline banner hide, snooze toast appears
+    await page.getByTestId('push-alert-snooze-btn').click()
+    await expect(modal).toHaveCount(0)
+    await expect(page.getByTestId('push-snooze-toast')).toContainText('7 days')
+    await expect(page.getByTestId('push-optin-banner')).toHaveCount(0)
+
+    // Reloading immediately (Day 0) keeps the prompt snoozed
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForTimeout(900)
+    await expect(modal).toHaveCount(0)
+
+    // 3) Simulate 7 days passing without notifications enabled -> 7-Day Reminder wakes up automatically!
+    await page.evaluate(() => {
+      const eightDaysAgo = Date.now() - 8 * 24 * 60 * 60 * 1000
+      const expiredRemindAt = Date.now() - 24 * 60 * 60 * 1000
+      localStorage.setItem(
+        'melnest.push-alert-setup.v1',
+        JSON.stringify({
+          firstSeenAt: eightDaysAgo,
+          lastDismissedAt: eightDaysAgo,
+          remindAt: expiredRemindAt,
+          dismissCount: 1,
+          activatedAt: null,
+        })
+      )
+    })
+
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(modal).toBeVisible({ timeout: 10_000 })
+    await expect(modal).toHaveAttribute('data-prompt-kind', 'seven-day-reminder')
+    await expect(page.getByTestId('push-alert-reminder-pill')).toBeVisible()
+    await expect(modal).toContainText('haven’t turned on notifications yet')
+
+    // 4) Student clicks "Turn On Notifications Now" -> activates real push subscription in DB!
+    await page.getByTestId('push-alert-enable-btn').click()
+    await expect(modal).toContainText('Notifications Activated!', { timeout: 10_000 })
+    await page.getByTestId('push-alert-done-btn').click()
+    await expect(modal).toHaveCount(0)
+
+    const verifySub = await page.request.get(`${baseURL}/api/campus/push`)
+    const verifyJson = await verifySub.json()
+    expect(verifyJson.subscribed).toBe(true)
+
+    await ctx.close()
+  })
+
+  test('9. Production Data Integrity Check', async () => {
     const [{ count: finalCourses }, { count: finalAgendas }] = await Promise.all([
       sb.from('courses').select('id', { count: 'exact', head: true }),
       sb.from('agenda_items').select('id', { count: 'exact', head: true }),

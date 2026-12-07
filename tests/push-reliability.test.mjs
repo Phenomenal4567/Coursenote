@@ -231,3 +231,52 @@ test('service worker pushsubscriptionchange renews cleanly without Notification 
   assert.equal(posts[0].previousEndpoint, 'https://fcm.googleapis.com/fcm/send/old')
   assert.equal(posts[0].endpoint, 'https://fcm.googleapis.com/fcm/send/new')
 })
+
+test('push-prompt-schedule shows initial alert setup, snoozes for 7 days, and wakes as 7-day reminder', () => {
+  const scheduleScript = ts.transpile(readFileSync('src/lib/push-prompt-schedule.ts', 'utf8'), {
+    module: ts.ModuleKind.CommonJS,
+    target: ts.ScriptTarget.ES2022,
+  })
+  const mod = { exports: {} }
+  runInNewContext(scheduleScript, { exports: mod.exports, module: mod })
+  const {
+    SEVEN_DAYS_MS,
+    readPushAlertSchedule,
+    snoozePushAlertForSevenDays,
+    markPushAlertActivated,
+    evaluatePushPromptEligibility,
+  } = mod.exports
+
+  const mem = new Map()
+  const storage = {
+    getItem: k => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+    removeItem: k => mem.delete(k),
+  }
+
+  const t0 = 1_700_000_000_000
+  const initial = readPushAlertSchedule(storage, t0)
+  const e0 = evaluatePushPromptEligibility(initial, false, t0)
+  assert.equal(e0.due, true)
+  assert.equal(e0.kind, 'initial-setup')
+
+  // Snooze for 7 days
+  const snoozed = snoozePushAlertForSevenDays(storage, t0)
+  assert.equal(snoozed.dismissCount, 1)
+  assert.equal(snoozed.remindAt, t0 + SEVEN_DAYS_MS)
+
+  // Day 3: still snoozed
+  const eDay3 = evaluatePushPromptEligibility(snoozed, false, t0 + 3 * 24 * 60 * 60 * 1000)
+  assert.equal(eDay3.due, false)
+
+  // Day 7: wakes up as a 7-day reminder!
+  const eDay7 = evaluatePushPromptEligibility(snoozed, false, t0 + SEVEN_DAYS_MS + 1000)
+  assert.equal(eDay7.due, true)
+  assert.equal(eDay7.kind, 'seven-day-reminder')
+  assert.ok(eDay7.daysSinceFirstPrompt >= 7)
+
+  // Once user activates notifications, prompt stops while subscribed
+  const activated = markPushAlertActivated(storage, t0 + SEVEN_DAYS_MS + 2000)
+  const eSubscribed = evaluatePushPromptEligibility(activated, true, t0 + 14 * 24 * 60 * 60 * 1000)
+  assert.equal(eSubscribed.due, false)
+})

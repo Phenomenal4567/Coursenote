@@ -7,6 +7,7 @@ import { useRouter } from 'next/router'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
 import AudienceGroups from '../components/AudienceGroups'
+import PushOptInBanner from '../components/PushOptInBanner'
 import { persistLocalProfile, readLocalProfile } from '../components/OnboardingWizard'
 import { useConfirm } from '../components/ConfirmDialog'
 import type { AgendaItem } from '../lib/supabase'
@@ -410,6 +411,9 @@ export default function AgendaPage({
             </>
           )}
         </div>
+
+        {/* Inline Push Alert Setup / 7-Day Reminder Banner */}
+        <PushOptInBanner />
 
         {/* Search & Filter Controls */}
         <div className="agenda-controls-wrap">

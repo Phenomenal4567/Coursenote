@@ -1,4 +1,5 @@
 import { disablePush, syncPush } from '../lib/push-client'
+import { markPushAlertActivated, snoozePushAlertForSevenDays } from '../lib/push-prompt-schedule'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { campusFetch } from '../lib/campus-client'
@@ -114,8 +115,9 @@ export default function PushPreferences() {
     try {
       if (state === 'on') {
         await disablePush(worker)
+        snoozePushAlertForSevenDays(window.localStorage)
         setState('off')
-        setMessage('Push notifications turned off for this device. You will still see updates in your in-app inbox.')
+        setMessage('Push notifications turned off for this device. We will gently remind you in 7 days in case you want to turn them back on.')
       } else {
         const permission =
           Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission()
@@ -124,6 +126,7 @@ export default function PushPreferences() {
           return
         }
         await syncPush(worker, true)
+        markPushAlertActivated(window.localStorage)
         setState('on')
         setReload(n => n + 1)
         setMessage('Notifications enabled for this device.')
