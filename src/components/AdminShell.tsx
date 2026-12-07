@@ -146,17 +146,33 @@ export default function AdminShell({
   title,
   subtitle,
   actions,
+  activeUrl,
   children,
 }: {
   title: string
   subtitle?: string
   actions?: ReactNode
+  activeUrl?: string
   children: ReactNode
 }) {
   const router = useRouter()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [theme, setTheme] = useState('light')
   const [badges, setBadges] = useState<Badges>({ unreadRequests: 0, pendingModeration: 0, openReports: 0 })
+  const [pendingUrl, setPendingUrl] = useState<string | null>(null)
+
+  useEffect(() => {
+    const onStart = (url: string) => setPendingUrl(url)
+    const onDone = () => setPendingUrl(null)
+    router.events.on('routeChangeStart', onStart)
+    router.events.on('routeChangeComplete', onDone)
+    router.events.on('routeChangeError', onDone)
+    return () => {
+      router.events.off('routeChangeStart', onStart)
+      router.events.off('routeChangeComplete', onDone)
+      router.events.off('routeChangeError', onDone)
+    }
+  }, [router.events])
 
   useEffect(() => {
     setDrawerOpen(false)
@@ -209,6 +225,12 @@ export default function AdminShell({
   }
 
   const tabQuery = typeof router.query.tab === 'string' ? router.query.tab : undefined
+  const activeSource = activeUrl || pendingUrl
+  const effectiveAsPath = activeSource || router.asPath
+  const effectivePathname = effectiveAsPath.split('?')[0].split('#')[0] || router.pathname
+  const effectiveTab = activeSource
+    ? new URLSearchParams(activeSource.split('?')[1]?.split('#')[0] || '').get('tab') || undefined
+    : tabQuery
 
   return (
     <>
@@ -279,7 +301,7 @@ export default function AdminShell({
               <div key={group.label} className="admin-nav-group">
                 <div className="admin-nav-group-label">{group.label}</div>
                 {group.items.map(item => {
-                  const active = item.isActive(router.pathname, router.asPath, tabQuery)
+                  const active = item.isActive(effectivePathname, effectiveAsPath, effectiveTab)
                   const count = getBadgeCount(item.badgeKey)
                   return (
                     <Link

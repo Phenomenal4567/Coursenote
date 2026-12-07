@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { campusFetch } from '../lib/campus-client'
 import { campusWorker, getPwaState } from '../lib/pwa'
+import { InlinePanelSkeleton } from './PageSkeleton'
 
 type State = 'loading' | 'ios-install' | 'unsupported' | 'setup' | 'off' | 'on' | 'blocked' | 'error'
 
@@ -166,7 +167,7 @@ export default function PushPreferences() {
     <section className="campus-panel" aria-label="Device push notifications">
       <h2 style={{ marginTop: 0 }}>Device Push Notifications</h2>
 
-      {state === 'loading' && <p className="campus-muted">Checking notification support on this device…</p>}
+      {state === 'loading' && <InlinePanelSkeleton lines={3} />}
 
       {state === 'ios-install' && (
         <div>

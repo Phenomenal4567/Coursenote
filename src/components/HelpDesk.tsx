@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/router'
 import AdminSkeleton from './AdminSkeleton'
+import { RequestListSkeleton } from './PageSkeleton'
 import { useConfirm } from './ConfirmDialog'
 import { campusFetch, useCampus } from '../lib/campus-client'
 import { requestCategories, requestStates } from '../lib/campus-content'
@@ -306,6 +307,7 @@ export default function HelpDesk({ admin = false }: { admin?: boolean }) {
           </div>
 
           {list.error && <p role="alert">{list.error}</p>}
+          {!list.data && !list.error && <RequestListSkeleton count={4} />}
 
           <div style={{ display: 'grid', gap: '.55rem' }}>
             {(list.data?.items || []).map((r: any) => {

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import CampusLayout from '../components/CampusLayout'
 import PushPreferences from '../components/PushPreferences'
+import { InboxListSkeleton } from '../components/PageSkeleton'
 import { campusFetch, useCampus } from '../lib/campus-client'
 import { formatLagosDateTime } from '../lib/agenda'
 
@@ -93,7 +94,7 @@ export default function Notifications() {
           </div>
 
           {(error || problem) && <p role="alert">{error || problem}</p>}
-          {!data && !error && <p className="campus-muted">Loading notifications…</p>}
+          {!data && !error && <InboxListSkeleton count={4} />}
 
           {data && visibleItems.length === 0 && (
             <div className="dash-empty-box">

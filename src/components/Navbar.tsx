@@ -74,12 +74,29 @@ function Icon({ path, active = false }: { path: string; active?: boolean }) {
   )
 }
 
-export default function Navbar() {
-  const { pathname } = useRouter()
+export default function Navbar({ activePathname }: { activePathname?: string } = {}) {
+  const router = useRouter()
+  const { pathname } = router
   const platform = usePlatformStatus()
   const [theme, setTheme] = useState('light')
   const [unreadCount, setUnreadCount] = useState(0)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
+  const [pendingPath, setPendingPath] = useState<string | null>(null)
+
+  useEffect(() => {
+    const onStart = (url: string) => setPendingPath(url.split('?')[0].split('#')[0] || '/')
+    const onDone = () => setPendingPath(null)
+    router.events.on('routeChangeStart', onStart)
+    router.events.on('routeChangeComplete', onDone)
+    router.events.on('routeChangeError', onDone)
+    return () => {
+      router.events.off('routeChangeStart', onStart)
+      router.events.off('routeChangeComplete', onDone)
+      router.events.off('routeChangeError', onDone)
+    }
+  }, [router.events])
+
+  const effectivePath = activePathname || pendingPath || pathname
 
   const visiblePages = pages.filter(p => {
     if (p.href === '/materials') return platform.features.materials
@@ -187,7 +204,7 @@ export default function Navbar() {
   }
 
   const activeIndex = visiblePages.findIndex(page =>
-    page.match ? page.match(pathname) : pathname === page.href
+    page.match ? page.match(effectivePath) : effectivePath === page.href
   )
 
   return (
@@ -213,7 +230,7 @@ export default function Navbar() {
             aria-hidden="true"
           />
           {visiblePages.map(page => {
-            const active = page.match ? page.match(pathname) : pathname === page.href
+            const active = page.match ? page.match(effectivePath) : effectivePath === page.href
             return (
               <Link
                 href={page.href}

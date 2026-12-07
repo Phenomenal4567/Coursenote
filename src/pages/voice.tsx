@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from 'react'
 import { useRouter } from 'next/router'
 import Link from 'next/link'
 import CampusLayout from '../components/CampusLayout'
+import { VoiceFeedSkeleton } from '../components/PageSkeleton'
 import { campusFetch, useCampus } from '../lib/campus-client'
 import { VOICE_REACTIONS } from '../lib/campus-content'
 import { formatLagosDateTime } from '../lib/agenda'
@@ -224,7 +225,9 @@ export default function StudentVoicePage() {
         </div>
       )}
 
-      {flags && !flags.enabled ? (
+      {!data && !error ? (
+        <VoiceFeedSkeleton count={3} />
+      ) : flags && !flags.enabled ? (
         <div className="dash-empty-box">
           <h2 style={{ marginTop: 0 }}>Student Voice is currently closed</h2>
           <p>

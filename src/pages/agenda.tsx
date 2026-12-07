@@ -8,6 +8,7 @@ import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
 import AudienceGroups from '../components/AudienceGroups'
 import PushOptInBanner from '../components/PushOptInBanner'
+import { AgendaCardsSkeleton } from '../components/PageSkeleton'
 import { persistLocalProfile, readLocalProfile } from '../components/OnboardingWizard'
 import { useConfirm } from '../components/ConfirmDialog'
 import type { AgendaItem } from '../lib/supabase'
@@ -240,11 +241,16 @@ export default function AgendaPage({
     return list
   }, [updates, profile, search, statusFilter])
 
-  function handlePageChange(newPage: number) {
+  async function handlePageChange(newPage: number) {
     if (newPage < 1 || newPage > totalPages) return
     const query: Record<string, string> = { page: String(newPage) }
     if (search.trim()) query.q = search.trim()
-    router.push({ pathname: '/agenda', query }, undefined, { scroll: true })
+    setIsRefreshing(true)
+    try {
+      await router.push({ pathname: '/agenda', query }, undefined, { scroll: true })
+    } finally {
+      setIsRefreshing(false)
+    }
   }
 
   function handleSearchSubmit(e: React.FormEvent) {
@@ -504,8 +510,10 @@ export default function AgendaPage({
           </div>
         </div>
 
-        {/* ERROR STATE */}
-        {serverError ? (
+        {/* SKELETON REFRESH / ERROR / EMPTY / LIST STATES */}
+        {isRefreshing ? (
+          <AgendaCardsSkeleton count={3} />
+        ) : serverError ? (
           <div className="agenda-state-card error">
             <div className="agenda-state-icon">⚠️</div>
             <h2 className="agenda-state-title">Unable to Load School Agenda</h2>

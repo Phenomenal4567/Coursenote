@@ -1137,7 +1137,47 @@ test.describe.serial('Melnest Campus — Comprehensive E2E Verification', () => 
     await adminCtx.close()
   })
 
-  test('10. Production Data Integrity Check', async () => {
+  test('10. Instant Route-Transition Skeleton UI & Shimmer Feedback Until Actual Page Opens', async ({ browser, baseURL }) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } })
+    const page = await ctx.newPage()
+
+    await page.goto(`${baseURL}/more`, { waitUntil: 'domcontentloaded' })
+
+    // Hold Next.js SSR data response briefly so we deterministically observe the skeleton UI on tap
+    let releaseAgendaRoute!: () => void
+    const agendaHeld = new Promise<void>(resolve => {
+      releaseAgendaRoute = resolve
+    })
+
+    await page.route('**/_next/data/**/agenda.json*', async route => {
+      await agendaHeld
+      await route.continue()
+    })
+
+    // Click the Agenda tab button without awaiting full navigation completion yet
+    await page.locator('.campus-nav a[href="/agenda"]').click({ noWaitAfter: true })
+
+    // Skeleton UI + top shimmer progress bar + active tab glider appear immediately!
+    const skeleton = page.getByTestId('page-transition-skeleton')
+    await expect(skeleton).toBeVisible()
+    await expect(skeleton).toHaveAttribute('data-skeleton-variant', 'agenda')
+    await expect(skeleton).toContainText('Loading School Agenda')
+    await expect(page.getByTestId('route-progress-bar')).toBeVisible()
+    await expect(page.locator('.campus-nav a[href="/agenda"]')).toHaveClass(/active/)
+
+    // Release the route data -> skeleton disappears and actual /agenda page opens seamlessly
+    releaseAgendaRoute()
+    await expect(page).toHaveURL(/\/agenda/)
+    await expect(skeleton).toHaveCount(0)
+    await expect(page.locator('.agenda-hero')).toBeVisible()
+
+    const cookies = await ctx.cookies(baseURL)
+    const dev = cookies.find(c => c.name === 'campus_device')
+    if (dev) createdDeviceHashes.push(hashDeviceToken(dev.value))
+    await ctx.close()
+  })
+
+  test('11. Production Data Integrity Check', async () => {
     const [{ count: finalCourses }, { count: finalAgendas }] = await Promise.all([
       sb.from('courses').select('id', { count: 'exact', head: true }),
       sb.from('agenda_items').select('id', { count: 'exact', head: true }),
